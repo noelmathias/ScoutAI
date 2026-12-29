@@ -3,7 +3,11 @@
 An overview is written freely, so it cannot be compared as a whole. Instead, every gold
 claim lists the phrases that express it, and this module looks for them. It also returns
 what no phrase explains. That way, an overview is judged claim by claim, in both
-directions: which known facts it states, and which statements nobody has verified.
+directions: which known facts it states, and which statements the benchmark lacks.
+
+Whether a phrase is denied is decided by lists of words, and not by grammar. This is a
+heuristic. It misses "storage is not included", for example, and gives no credit for "no
+limits: storage and more".
 """
 
 import re
@@ -17,7 +21,34 @@ GAP = " ... "  # In a phrase: other words of the same sentence may stand here.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[^a-z])")
 _WORD = re.compile(r"\w+(?:['.-]\w+)*")
 _WORD_PART = re.compile(r"\w+")
-_NEGATION = re.compile(r"\b(?:not|no|never|without|cannot|neither|nor|\w+n't)\b[^,;:]*$")
+# "not only" confirms what follows, and the "no" of "no-code" belongs to that word.
+_NOT_ONLY = re.compile(r"\b(?:not|\w+n't)\s+(?:only|just|merely|simply|solely)\b")
+_NEGATION = re.compile(
+    r"\b(?:not|no|never|without|cannot|neither|nor|none|\w+n't|lack(?:s|ed|ing)?|missing"
+    r"|exclud(?:e|es|ed|ing)|except|instead of|rather than|fail(?:s|ed)? to|unable to)\b(?!-)"
+)
+# "Not only lacks A but also B" denies both, so this "but" is no contrast.
+_NOT_ONLY_LACKS = re.compile(
+    rf"{_NOT_ONLY.pattern}(\s+(?:lack|exclude|fail)(?:s|ed|ing)?\b.*?)\bbut\b(?:\s+also\b)?"
+)
+# A negation holds for a whole list, across commas, "and" and "or". It ends with a contrast, or
+# where a new statement starts: at a pronoun, or at a verb close to the comma or "and". A verb
+# that is not listed does not end it, because unearned credit is worse than missing credit.
+_PRONOUN = "it|they|we|you"
+_VERB = (
+    "is|are|has|can|will|does|offers|provides|gives|gets|lets|helps|enables|allows|includes"
+    "|supports|makes|uses|builds|creates|delivers|combines|sends|runs|handles|manages|connects"
+    "|integrates|automates|simplifies|covers|keeps|serves"
+)
+_OTHER_WORD = r"(?:(?!(?:and|or|nor|that|which)\b)[\w'.-]+\s+)"
+_NEGATION_END = re.compile(
+    r";|\b(?:but|however|yet|though|although|while|whereas)\b"
+    rf"|(?:,\s*(?:(?:and|then)\s+)?|\band\s+){_OTHER_WORD}{{0,2}}(?:{_PRONOUN}|{_VERB})\b"
+    # "Get" and "have" need a subject: "teams get". In "doesn't offer A and get B", both are denied.
+    rf"|(?:,\s*(?:(?:and|then)\s+)?|\band\s+)(?!also\b){_OTHER_WORD}{{1,2}}(?:get|have)\b"
+    # A colon needs a new statement after it. In "none of these: A, B", it introduces the list.
+    rf"|:\s*(?:(?:{_PRONOUN})\b|{_OTHER_WORD}{{1,2}}(?:{_VERB}|get|have)\b)"
+)
 _BREAK = re.compile(r"[,;:()]|\b(?:and|or|plus)\b")
 
 # Words that connect a sentence, or say as little as "it offers a platform for teams".
@@ -53,8 +84,8 @@ def contains_phrase(text: str, phrase: str) -> bool:
 def read_claims(text: str, claims: Sequence[Sequence[str]], names: Iterable[str] = ()) -> Reading:
     """Find out which claims a text makes, and what else it says.
 
-    Each claim is a list of phrases; one of them is enough. A phrase does not count after
-    a negation. ``names`` are ignored: the company's own name is not a statement.
+    Each claim is a list of phrases; one of them is enough. A phrase does not count if it is
+    denied. ``names`` are ignored: the company's own name is not a statement.
     """
     patterns = [[_pattern(phrase) for phrase in phrases] for phrases in claims]
     ignored = _UNINFORMATIVE | {
@@ -65,9 +96,11 @@ def read_claims(text: str, claims: Sequence[Sequence[str]], names: Iterable[str]
     for sentence in _SENTENCE_END.split(" ".join(text.split())):
         sentence = text_key(sentence)
         covered = [False] * len(sentence)
+        for confirmation in _NOT_ONLY.finditer(sentence):
+            covered[slice(*confirmation.span())] = [True] * len(confirmation[0])
         for index, alternatives in enumerate(patterns):
             for match in (m for pattern in alternatives for m in pattern.finditer(sentence)):
-                if _NEGATION.search(sentence[: match.start()]):
+                if _is_denied(sentence[: match.start(len(match.groups()))]):
                     continue
                 found.add(index)
                 for group in range(1, len(match.groups()) + 1):
@@ -75,6 +108,15 @@ def read_claims(text: str, claims: Sequence[Sequence[str]], names: Iterable[str]
                     covered[start:end] = [True] * (end - start)
         unexplained += _fragments(sentence, covered, ignored)
     return Reading(sorted(found), unexplained)
+
+
+def _is_denied(before: str) -> bool:
+    """Tell whether the words before a phrase, in the same sentence, deny it."""
+    before = _NOT_ONLY.sub("", _NOT_ONLY_LACKS.sub(r"\1and", before))
+    return any(
+        not _NEGATION_END.search(before, negation.end())
+        for negation in _NEGATION.finditer(before)
+    )
 
 
 def _pattern(phrase: str) -> re.Pattern[str]:

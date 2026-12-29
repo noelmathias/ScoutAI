@@ -10,7 +10,8 @@ import pytest
 from app import evaluate as command
 from app.evaluation.confidence import CompanyConfidence, assess_confidence
 from app.evaluation.matching import MissReason
-from app.evaluation.report import EvaluationReport, evaluate, fingerprint
+from app.evaluation.predictions import fingerprint, load_profiles, load_rejected_claims
+from app.evaluation.report import NOT_AUDITED, EvaluationReport, evaluate
 from app.evaluation.scoring import Counts, Scores
 from app.evaluation.sources import CapturedSite
 from app.evaluation.summary import render
@@ -53,7 +54,7 @@ def test_perfect_profile_gets_full_marks() -> None:
     assert report.confidence.companies[0].gap == -0.2
     assert len(report.findings.correct) == VERIFIED
     assert report.findings.rightly_left_out == ["linkedin-profile-john-roe-none"]
-    assert report.benchmark.verified_facts == VERIFIED
+    assert report.benchmark.scored_facts == VERIFIED
 
 
 def test_company_without_a_profile_lowers_the_scores() -> None:
@@ -134,7 +135,7 @@ def test_counts_add_up_in_every_direction() -> None:
     assert len(findings.missed) == report.micro.false_negatives == sum(
         report.missed_by_reason.values()
     )
-    assert len(findings.correct) + len(findings.missed) == report.benchmark.verified_facts
+    assert len(findings.correct) + len(findings.missed) == report.benchmark.scored_facts
 
 
 def test_fingerprint_changes_with_the_content_only() -> None:
@@ -155,7 +156,7 @@ def test_summary_shows_every_kind_of_result() -> None:
     report = evaluate(make_dataset(), {DOMAIN: profile}, make_sources())
     text = render(report)
     for expected in (
-        "Benchmark test of 2026-01-31: 12 verified facts about 1 companies.",
+        "Benchmark test of 2026-01-31: 12 reference facts about 1 companies.",
         "All facts (micro average)",
         "acme.com, target_audience: Airlines (not in the benchmark)",
         "acme.com, leader_title: Jane Doe, CFO (the benchmark says 'CEO')",
@@ -168,6 +169,16 @@ def test_summary_shows_every_kind_of_result() -> None:
     ):
         assert expected in text
     assert all(len(line) <= 100 for line in text.splitlines())
+
+
+def test_missing_audit_is_disclosed_until_it_has_been_done() -> None:
+    profiles = {DOMAIN: make_profile()}
+    report = evaluate(make_dataset(), profiles, make_sources())
+    assert not report.benchmark.human_audited and NOT_AUDITED in report.notes
+    assert "help of an AI model; not audited by a person" in render(report)
+    audited = evaluate(make_dataset(human_audited=True), profiles, make_sources())
+    assert audited.benchmark.human_audited and NOT_AUDITED not in audited.notes
+    assert "AI model" not in render(audited)
 
 
 def test_summary_shows_confidence_ranges_only_with_enough_companies() -> None:
@@ -186,10 +197,14 @@ def files(tmp_path: Path) -> Path:
     """Write valid input files into a folder."""
     site = CapturedSite(company_domain=DOMAIN, pages=make_sources().pages())
     (tmp_path / "sources").mkdir()
+    profile = profile_payload()
+    profile["confidence_basis"]["validation_pass_rate"] = 0.6
+    claims = {"claims": 10, "supported": 6, "rejected": 4, "quotations_verified": 10}
+    metrics = {"website_url": HOME, "claims": claims | {"added_by_program": 0}}
     contents: dict[str, Any] = {
         "gold.json": dataset_payload(),
-        "output.json": [profile_payload()],
-        "metrics.json": {"companies": [{"website_url": HOME, "claims": {"rejected": 4}}]},
+        "output.json": [profile],
+        "metrics.json": {"companies": [metrics]},
         "sources/acme.com.json": site.model_dump(mode="json"),
     }
     for name, content in contents.items():
@@ -223,6 +238,104 @@ def test_evaluation_writes_a_report_and_prints_a_summary(
 def test_rejected_claims_come_from_the_metrics(files: Path) -> None:
     assert run(files, "--metrics", str(files / "metrics.json")) == 0
     assert read_report(files).evidence.rejected_claims == 4
+
+
+def change_metrics(files: Path, claims: dict[str, Any] | None = None, **fields: Any) -> None:
+    metrics = json.loads((files / "metrics.json").read_text(encoding="utf-8")) | fields
+    metrics["companies"][0]["claims"] |= claims or {}
+    (files / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+
+@pytest.mark.parametrize("fields", [{}, {"predictions": None}, {"predictions": ""}])
+def test_metrics_without_a_fingerprint_are_marked(
+    files: Path, capsys: pytest.CaptureFixture[str], fields: dict[str, Any]
+) -> None:
+    change_metrics(files, **fields)
+    assert not load_rejected_claims(
+        files / "metrics.json", load_profiles(files / "output.json")
+    ).names_predictions
+    assert run(files, "--metrics", str(files / "metrics.json")) == 0
+    notes = read_report(files).notes
+    assert command.UNPROVEN_METRICS in notes and command.UNVERIFIED_COUNTS not in notes
+    assert "The metrics have no fingerprint of the predictions" in capsys.readouterr().out
+
+
+def test_matching_fingerprint_does_not_vouch_for_the_counts(
+    files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profiles = load_profiles(files / "output.json")
+    change_metrics(files, predictions=fingerprint(profiles.values()))
+    assert run(files, "--metrics", str(files / "metrics.json")) == 0
+    notes = read_report(files).notes
+    assert command.UNVERIFIED_COUNTS in notes and command.UNPROVEN_METRICS not in notes
+    assert "their origin is not verified" in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("predictions", ["0" * 64, " "])
+def test_metrics_with_another_fingerprint_stop_the_evaluation(
+    files: Path, capsys: pytest.CaptureFixture[str], predictions: str
+) -> None:
+    change_metrics(files, predictions=predictions)
+    assert run(files, "--metrics", str(files / "metrics.json")) == 2
+    assert "metrics.json belongs to other predictions" in capsys.readouterr().err
+
+
+def test_metrics_of_another_run_stop_the_evaluation(
+    files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    change_metrics(files, {"supported": 5, "rejected": 5})
+    assert run(files, "--metrics", str(files / "metrics.json")) == 2
+    assert "metrics.json belongs to another run" in capsys.readouterr().err
+    assert not (files / "report.json").exists()
+
+
+SIXTEEN = {"claims": 16, "supported": 14, "rejected": 2, "quotations_verified": 16}
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"rejected": 20}, "acme.com: rejected is 20, but claims is only 16"),  # Times ten.
+        ({"quotations_verified": 500}, "quotations_verified is 500, but claims is only 16"),
+        ({"quotations_verified": 17}, "quotations_verified is 17, but claims is only 16"),
+        ({"supported": 17, "rejected": 0}, "supported is 17, but claims is only 16"),
+        ({"rejected": 3}, "supported (14) and rejected (3) do not add up to claims (16)"),
+        ({"rejected": -2}, "claims.rejected: Input should be greater than or equal to 0"),
+        ({"quotations_verified": -1}, "claims.quotations_verified: Input should be greater"),
+        ({"rejected": 2.5}, "claims.rejected: Input should be a valid integer"),
+        ({"rejected": 2.0}, "claims.rejected: Input should be a valid integer"),
+        ({"rejected": "2"}, "claims.rejected: Input should be a valid integer"),
+        ({"quotations_verified": True}, "claims.quotations_verified: Input should be a valid"),
+    ],
+)
+def test_impossible_counts_stop_the_evaluation(
+    files: Path, capsys: pytest.CaptureFixture[str], changes: dict[str, Any], problem: str
+) -> None:
+    profile = profile_payload()
+    profile["confidence_basis"]["validation_pass_rate"] = 0.88
+    (files / "output.json").write_text(json.dumps([profile]), encoding="utf-8")
+    predictions = fingerprint(load_profiles(files / "output.json").values())
+    change_metrics(files, SIXTEEN, predictions=predictions)
+    assert run(files, "--metrics", str(files / "metrics.json")) == 0
+    (files / "report.json").unlink()
+    capsys.readouterr()
+    change_metrics(files, changes)
+    assert run(files, "--metrics", str(files / "metrics.json")) == 2
+    output = capsys.readouterr()
+    assert problem in output.err and output.out == ""
+    assert not (files / "report.json").exists()
+
+
+def test_without_a_report_argument_nothing_is_written(
+    files: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = {path: path.read_bytes() for path in files.rglob("*") if path.is_file()}
+    names = {"gold": "gold.json", "predictions": "output.json", "sources": "sources"}
+    arguments = [part for option, name in names.items() for part in (f"--{option}", files / name)]
+    assert command.main([*map(str, arguments)]) == 0
+    assert {p: p.read_bytes() for p in files.rglob("*") if p.is_file()} == before
+    output = capsys.readouterr().out
+    assert "All facts (micro average)" in output and "No report was written." in output
 
 
 def test_same_input_gives_the_same_report_and_changes_nothing_else(files: Path) -> None:

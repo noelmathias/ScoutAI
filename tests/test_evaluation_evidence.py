@@ -14,6 +14,7 @@ from app.evaluation.sources import (
     QuoteStatus,
     Sources,
     contains_address,
+    find_quotation,
     unproven_facts,
 )
 from app.schemas import AudienceSegment, CompanyProfile, Evidence, TeamMember
@@ -235,6 +236,70 @@ def test_counts_of_companies_are_added() -> None:
 )
 def test_only_white_space_is_ignored_in_quotations(quote: str, expected: QuoteStatus) -> None:
     assert make_sources().quote_status(HOME, quote) is expected
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        ("jp@acme.com", "info-jp@acme.com"),
+        ("sales@acme.com", "Write to pre.sales@acme.com"),
+        ("me@acme.com", "me+you@acme.com or some@acme.com"),
+        ("you@acme.com", "me+you@acme.com"),
+        ("sales@acme.com", "sales@acme.com.au"),
+        ("sales@acme", "sales@acme.com"),
+        ("@acme.com", "sales@acme.com"),
+        ("acme.com", "docs.acme.com"),
+        ("acme.com", "acme.com/pricing"),
+        ("acme.com/pri", "https://acme.com/pricing"),
+        ("janedoe", "https://www.linkedin.com/in/janedoe-2"),
+        ("cme is a tool", "Acme is a tool"),
+        ("Acme is a too", "Acme is a tool"),
+        ("Acme is AI", "Acme is AI-native"),
+        ("Founder", "Co-Founder"),
+        ("founder", "co\u2011founder"),
+        ("API", "API_KEY"),
+        ("500 companies", "2,500 companies"),
+        ("Q", "Q&A"),
+        ("don", "don't stop"),
+        ("C", "C++ developers"),
+        ("", "Acme"),
+    ],
+)
+def test_fragments_are_no_quotations(quote: str, text: str) -> None:
+    assert find_quotation(quote, text) is None
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        ("info-jp@acme.com", "Japan: info-jp@acme.com."),
+        ("sales@acme.com", "<sales@acme.com>, (sales@acme.com)"),
+        ("sales@acme.com", "mailto:sales@acme.com"),
+        ("jp@acme.com", "info-jp@acme.com or jp@acme.com"),  # The second one is whole.
+        ("acme.com", "Visit acme.com."),
+        ("https://acme.com/a", "See https://acme.com/a."),
+        ("Jane Doe, CTO", "Jane Doe, CTO/Co-Founder"),
+        ("create better APIs", "so you can create better APIs\u2014faster."),
+        ("Acme", "Acme's CEO"),
+        ("Acme", "\u201cAcme\u201d"),
+        ("faster", "(better, faster, stronger)"),
+        ("Jane Doe CEO", "Jane Doe\nCEO"),
+        ("Jane DoeCEO", "Jane  Doe \u200b CEO"),
+        ("500,000 companies", "Used by 500,000 companies!"),
+        ("Acme Inc.", "Acme Inc. sells anvils"),
+        ("C++", "C++ developers"),
+    ],
+)
+def test_punctuation_and_white_space_do_not_harm_a_quotation(quote: str, text: str) -> None:
+    assert find_quotation(quote, text) is not None
+
+
+def test_piece_of_an_address_does_not_support_an_invented_one() -> None:
+    home = captured_page(HOME, "Write to info-jp@acme.com")
+    profile = make_profile(summary=None, audience=[], leaders=[], emails=["jp@acme.com"])
+    counts, problems = check(profile, make_sources(home))
+    assert (counts.quotations_exact, counts.facts_supported) == (0, 0)
+    assert [item.value for item in problems] == ["jp@acme.com"]
 
 
 def test_only_a_search_can_disprove_a_quotation() -> None:

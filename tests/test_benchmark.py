@@ -4,7 +4,7 @@ If one of them fails after a change of the gold dataset, look the quotations up 
 evaluation again. Then look at what has changed, and update the numbers in the README:
 
     python -m app.evaluation.capture
-    python -m app.evaluate --metrics evaluation/sample_metrics.json
+    python -m app.evaluate --metrics evaluation/sample_metrics.json --report evaluation/report.json
 
 Tests that need the evaluated profiles are skipped once a new run has replaced them.
 """
@@ -26,12 +26,27 @@ from app.evaluation.dataset import (
     load_dataset,
 )
 from app.evaluation.normalize import url_key
-from app.evaluation.predictions import load_profiles
-from app.evaluation.report import EvaluationReport, fingerprint
+from app.evaluation.predictions import fingerprint, load_profiles
+from app.evaluation.report import EvaluationReport, evaluate
+from app.evaluation.scoring import Scores
 from app.evaluation.sources import Sources, squeeze, states, unproven_facts
 from app.schemas import CompanyProfile
 
 COMPANIES = ["postman.com", "supabase.com", "vapi.ai"]
+# The profiles that the counts below are about, and the report as well.
+SAMPLE = "ae70e07876547c5a13f742bf35f85c38aef1b3249ad4e659ae2e6137452b794c"
+# Correct, wrong and missed, counted by hand. Never copy them from a new report: if they
+# differ, either the rules of the scoring have changed, or they are broken.
+OVERALL = (57, 1, 43)
+BY_COMPANY = {"postman.com": (26, 0, 8), "supabase.com": (20, 0, 15), "vapi.ai": (11, 1, 20)}
+BY_FIELD = {
+    FactCategory.OVERVIEW: (23, 0, 11),
+    FactCategory.AUDIENCE: (14, 1, 12),
+    FactCategory.EMAIL: (9, 0, 6),
+    FactCategory.LEADER: (4, 0, 7),
+    FactCategory.TITLE: (4, 0, 7),
+    FactCategory.LINKEDIN: (3, 0, 0),
+}
 MAX_QUOTATION = 250  # Characters. A longer one would be a part of a page, and not a proof.
 
 
@@ -41,17 +56,11 @@ def dataset() -> GoldDataset:
 
 
 @pytest.fixture(scope="module")
-def committed() -> EvaluationReport:
-    text = (EVALUATION_DIR / "report.json").read_text(encoding="utf-8")
-    return EvaluationReport.model_validate_json(text)
-
-
-@pytest.fixture(scope="module")
-def profiles(committed: EvaluationReport) -> dict[str, CompanyProfile]:
+def profiles() -> dict[str, CompanyProfile]:
     path = PROJECT_ROOT / "output" / "output.json"
     profiles = load_profiles(path) if path.exists() else {}
-    if fingerprint(profiles.values()) != committed.fingerprints.predictions:
-        pytest.skip("output/output.json is not the one that the committed report is about")
+    if fingerprint(profiles.values()) != SAMPLE:
+        pytest.skip("output/output.json is not the sample output of the benchmark")
     return profiles
 
 
@@ -68,6 +77,27 @@ def test_benchmark_covers_every_field_of_every_company(dataset: GoldDataset) -> 
         verified = {fact.category for fact in facts if fact.is_verified}
         assert verified >= set(FactCategory) - {FactCategory.LINKEDIN}
     assert set(dataset.selection_rules) == set(FactCategory)
+
+
+def test_committed_files_say_that_nobody_has_audited_the_facts(dataset: GoldDataset) -> None:
+    text = (EVALUATION_DIR / "report.json").read_text(encoding="utf-8")
+    report = EvaluationReport.model_validate_json(text)
+    assert report.benchmark.human_audited is dataset.human_audited is False
+    assert "No person has audited" in report.benchmark.method
+    assert report.fingerprints.predictions == SAMPLE
+
+
+def test_scores_are_those_counted_by_hand(
+    dataset: GoldDataset, profiles: dict[str, CompanyProfile], sources: Sources
+) -> None:
+    def counts(scores: Scores) -> tuple[int, int, int]:
+        return scores.true_positives, scores.false_positives, scores.false_negatives
+
+    report = evaluate(dataset, profiles, sources)
+    assert counts(report.micro) == OVERALL
+    assert {item.company: counts(item.scores) for item in report.companies} == BY_COMPANY
+    assert {field: counts(scores) for field, scores in report.fields.items()} == BY_FIELD
+    assert (report.micro.precision, report.micro.recall, report.micro.f1) == (0.983, 0.57, 0.722)
 
 
 def test_every_verified_fact_is_proven_by_a_captured_page(
@@ -113,6 +143,17 @@ def test_committed_files_reproduce_the_committed_report(tmp_path: Path) -> None:
     assert main(["--metrics", str(metrics), "--report", str(path)]) == 0
     committed = (EVALUATION_DIR / "report.json").read_text(encoding="utf-8")
     assert path.read_text(encoding="utf-8") == committed
+
+
+def test_default_command_leaves_the_committed_report_alone() -> None:
+    path = EVALUATION_DIR / "report.json"
+    before, changed = path.read_bytes(), path.stat().st_mtime_ns
+    try:
+        assert main([]) == 0
+        assert (path.read_bytes(), path.stat().st_mtime_ns) == (before, changed)
+    finally:
+        if path.read_bytes() != before:
+            path.write_bytes(before)
 
 
 def test_files_have_no_local_paths() -> None:

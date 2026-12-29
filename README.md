@@ -13,9 +13,9 @@ pages, rejects what they do not support, and calculates the confidence score.
 real output for postman.com, supabase.com and vapi.ai, and needs neither Ollama nor any
 installation. See [Sample output](#sample-output).
 
-**How good is it?** Measured against 100 facts that were verified on the companies' own
-websites, 98% of what ScoutAI reports is correct, and it finds 57% of the facts. See
-[Evaluation](#evaluation), and there also the limits of these numbers.
+**How good is it?** Measured against 100 reference facts from the companies' own websites,
+98% of the scored statements are correct, and it finds 57% of the facts. An AI model selected
+and checked these facts, and no person has audited them yet. See [Evaluation](#evaluation).
 
 ## Requirements
 
@@ -314,19 +314,23 @@ claims of the last run on your own machine.
 
 ## Evaluation
 
-The evaluation compares finished profiles with a benchmark: facts that were verified on the
-companies' own websites. It works offline, takes about a second, and follows fixed rules.
-No language model acts as a judge.
+The evaluation compares finished profiles with a benchmark: reference facts with exact
+quotations from the companies' own websites. It works offline, takes about a second, and
+follows fixed rules. No language model acts as a judge. The facts themselves were selected and
+checked with the help of an AI model, and **have not been audited by a person**.
 
 ```powershell
-python -m app.evaluate --predictions output/output.json --gold evaluation/gold_dataset.json --metrics evaluation/sample_metrics.json
+python -m app.evaluate --predictions output/output.json --gold evaluation/gold_dataset.json --metrics evaluation/sample_metrics.json --report evaluation/report.json
 ```
 
 This prints a summary, and writes every single result to
 [evaluation/report.json](evaluation/report.json). The same files always give the same report,
-so the command leaves the committed one unchanged. The first two paths are the defaults, and
-`--report` writes to another file. `--metrics` is optional: it adds how many claims ScoutAI
-had rejected in that run, which its output does not say.
+so this command leaves the committed one unchanged. The first two paths are the defaults.
+
+- **Without `--report`**, only the summary is printed, and no file is written.
+- **Without `--metrics`**, the number of claims that ScoutAI rejected in that run is not known,
+  because its output does not say it. It is then `unknown` in the summary and `null` in a
+  report. All scores stay the same.
 
 ### Results for the sample output
 
@@ -368,7 +372,7 @@ supabase.com   0.88     100.0%   57.1%  72.7%       +0.15
 vapi.ai        0.73      91.7%   35.5%  51.2%       +0.22
 ```
 
-- **What ScoutAI reports is nearly always right.** 57 of 58 statements are correct, and all
+- **Nearly everything ScoutAI reports matches the benchmark.** 57 of 58 statements do, and all
   43 quotations are on the cited pages word for word. The one mistake is a repetition: Vapi
   has both "Enterprises" and "Global enterprises".
 - **What it leaves out is the weak side.** 43 of the 100 facts are missing. Of these, 13 were
@@ -392,22 +396,30 @@ The extraction was not changed in response to these results.
 
 | Metric | Meaning |
 | --- | --- |
-| Correct (true positive) | A statement that matches a verified fact |
-| Wrong (false positive) | A statement that is not in the benchmark, repeats another one, or names something that the company does not publish |
-| Missed (false negative) | A verified fact that the profile does not have |
+| Correct (true positive) | A statement that matches a reference fact |
+| Wrong (false positive) | A statement that is not in the benchmark, repeats another one, or names something that was not found on the pages checked |
+| Missed (false negative) | A reference fact that the profile does not have |
 | Precision | Correct / (correct + wrong) |
 | Recall | Correct / (correct + missed) |
 | F1 | Harmonic mean of precision and recall |
 | Micro average | Adds up all counts first, so every fact has the same weight |
 | Macro average | Mean of the companies' or fields' scores, so each of them has the same weight |
 | Facts with a citation (`citation_coverage`) | Share of the profile's facts that cite at least one page |
-| Exact quotations (`quotation_validity`) | Share of quotations that are on the cited page word for word. Only white space is ignored |
+| Exact quotations (`quotation_validity`) | Share of quotations that are on the cited page word for word. White space is ignored. Most pieces of words or addresses are refused, but not all: see below |
 | Valid source addresses (`source_url_validity`) | Share of citations whose page is on the company's own website and was loaded in the crawl |
 | Unsupported facts (`unsupported_claim_rate`) | Share of facts that are not in any valid quotation. An overview is one fact, but every claim in it has to be quoted |
 | Claims rejected before (`rejected_claims`) | Claims of the LLM that ScoutAI itself had left out of the profile |
 
 A score that cannot be calculated, such as the precision of an empty section, is `null` in
 the report and `-` in the summary. Macro averages leave it out.
+
+**Whole quotations are recognised by heuristics.** Rules for common word boundaries refuse
+`jp@acme.com` as a quotation from `info-jp@acme.com`, for example. They are not a complete,
+Unicode-aware tokenization, so some pieces still count as exact quotations:
+
+- `jp@acme.com` can match inside `info/jp@acme.com`.
+- `AI` can match inside `AI–native`, which has a dash instead of a hyphen.
+- `50` can match inside `50%`.
 
 Statements are matched like this:
 
@@ -417,7 +429,10 @@ Statements are matched like this:
 - **Names, titles and LinkedIn profiles are separate facts.** The right name with a wrong
   title is one correct statement, one wrong statement and one missed fact.
 - **An overview is split into claims.** Each gold claim lists the phrases that express it.
-  Informative words that no phrase explains count as wrong. So does a phrase that is negated.
+  Informative words that no phrase explains count as wrong. So does a phrase that is negated,
+  also in a list such as "no storage or functions". Negations are recognised by lists of words,
+  which is a heuristic: "storage is not included" is missed, for example. If it is unclear where
+  a negation ends, there is no credit.
 - **Failure is not hidden.** If a section failed or a company has no profile, its facts are
   missed.
 - **Open questions are not scored**, and neither are fields for which the benchmark has
@@ -431,11 +446,11 @@ the exact quotation, a status and notes on what was checked:
 
 | Status | Entries | Meaning |
 | --- | --- | --- |
-| `verified` | 100 | Read on the company's website, and the only facts that are scored |
+| `verified` | 100 | The quotation was found on the official page and contains the fact. Only these are scored. It does not mean that a person has confirmed them |
 | `pending` | 7 | A source or a decision is missing, for example whether AI agents are an audience |
-| `unavailable` | 8 | Looked for without success: LinkedIn profiles that the company does not link to |
+| `unavailable` | 8 | Looked for without success: LinkedIn profiles that were not found on the pages checked |
 
-The facts were not copied from ScoutAI's output. They were verified in three steps:
+The facts were collected in three steps:
 
 1. On 29 December 2026, 73 official pages were read in a browser, without any of ScoutAI's
    extraction code. ScoutAI had visited 24 of them. The list is in `pages_checked`.
@@ -443,29 +458,40 @@ The facts were not copied from ScoutAI's output. They were verified in three ste
    page and the exact words for each.
 3. A program looked up each quotation on its page, and checks that it contains the fact. The
    quotations that it found are in `evaluation/sources/`, with the address and the date; the
-   pages themselves are not saved. The evaluation does not start if one verified fact lacks
-   this proof.
+   pages themselves are not saved. The evaluation does not start if one of the scored
+   facts lacks this proof.
 
-**No person has audited the facts yet, and the selection was not blind**: ScoutAI's output was
-known. That can make the results look better than they are, above all the precision. To audit
-a fact, open its `source_url` and search for its `quote`.
+**No person has audited the facts yet, and the selection was not blind**: the AI model knew
+ScoutAI's output. That can make the results look better than they are, above all the precision. To audit
+a fact, open its `source_url` and search for its `quote`. The report and the summary carry this
+warning until `human_audited` is set to `true` in the dataset.
 
 ### Evaluating another run
 
 ```powershell
 python -m app.main --enrich postman.com supabase.com vapi.ai
 python -m app.evaluation.capture
-python -m app.evaluate --metrics output/metrics.json
+python -m app.evaluate --metrics output/metrics.json --report output/report.json
 ```
 
 The second command looks up the quotations of the new profiles on the websites, and saves
 which of them it finds. It needs the browser and the internet. Without it, new quotations
 count as not checked. If a website has changed in the meantime, the command names the gold
-facts that have lost their proof, and they have to be verified again. `--refresh` loads all
+facts that have lost their proof, and they have to be checked again. `--refresh` loads all
 pages again, even if nothing new has to be looked for.
 
 `output/metrics.json` belongs to the last run on your own machine. For the sample output,
-`evaluation/sample_metrics.json` has the numbers of rejected claims.
+`evaluation/sample_metrics.json` has the numbers of rejected claims. Metrics of another run
+are refused if they can be recognised: the counts have to be possible, they have to fit the
+rates in the `confidence_basis` of every profile, and a fingerprint of the predictions has to
+match if the file has one.
+
+**The origin of these counts is not verified.** ScoutAI does not write a fingerprint, so metrics
+of a similar run could pass. A matching fingerprint only names the predictions. It does not cover
+the counts, so changed ones that are possible and fit the rates are not noticed. The summary
+and the report say which of the two cases applies. A complete proof would need the extraction
+itself to write a fingerprint of its metrics. Only the numbers of rejected claims are affected,
+and none of the scores.
 
 ### How it is built
 
@@ -505,7 +531,7 @@ makes sure that it stays this way.
   takes many more companies. The report has averages by range of confidence, but only for
   ranges with at least five companies.
 - **"Wrong" means "not in the benchmark".** A true fact that the benchmark lacks also counts
-  as wrong until someone has verified and added it. The report lists every such case.
+  as wrong until someone has checked and added it. The report lists every such case.
 - **The benchmark is a snapshot.** Websites change, so a new run can be right and still differ
   from facts of December 2026.
 - **Only short quotations are kept, not the pages.** A quotation that is not saved yet has to
@@ -643,7 +669,7 @@ makes sure that it stays this way.
 | `app/enricher.py` | The extraction pipeline for all companies |
 | `app/metrics.py` | Tokens, timings and claim statistics |
 | `app/evaluate.py` | Command-line entry point of the evaluation |
-| `app/evaluation/` | Measuring profiles against verified facts, see [How it is built](#how-it-is-built) |
+| `app/evaluation/` | Measuring profiles against reference facts, see [How it is built](#how-it-is-built) |
 | `evaluation/` | Gold dataset, quotations found on the official pages, and the report for the sample output |
 | `tests/` | Automated tests |
 | `output/output.json` | Sample output; everything else in `output/` is ignored by Git |

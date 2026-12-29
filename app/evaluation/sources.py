@@ -27,6 +27,17 @@ from app.evaluation.phrases import contains_phrase
 from app.schemas import StrictModel
 
 
+# What must not be cut into pieces: addresses of pages, domains with a path, email addresses,
+# numbers, and words with their hyphens. "/" only joins the parts of an address, so "CTO" is a
+# whole word in "CTO/Co-Founder". A possessive 's is not a part of the word before it.
+_TOKEN = re.compile(
+    r"(?:https?://|www\.)\S*\w"
+    r"|(?:[\w-]+\.)+[a-z]{2,}[/?#]\S*\w"
+    r"|\w+(?:(?:[.@+&‐‑-]|(?<=\d),(?=\d)|['’](?!s\b))+\w+)*(?:[+#]+(?!\w))?",
+    re.IGNORECASE,
+)
+
+
 class Place(StrEnum):
     TEXT = "text"
     TITLE = "title"  # Only shown in the tab of the browser.
@@ -97,10 +108,10 @@ class Sources:
 
     def quote_status(self, url: str, quote: str) -> QuoteStatus:
         """Tell whether a quotation is on the page that it is said to come from."""
-        page, wanted = self.page(url), squeeze(quote)
-        if page and wanted and any(wanted in squeeze(found.text) for found in page.quotations):
+        page = self.page(url)
+        if page and any(find_quotation(quote, found.text) for found in page.quotations):
             return QuoteStatus.EXACT
-        if page and wanted in map(squeeze, page.not_found):
+        if page and squeeze(quote) in map(squeeze, page.not_found):
             return QuoteStatus.NOT_FOUND
         return QuoteStatus.NOT_CHECKED
 
@@ -123,6 +134,32 @@ def squeeze(text: str) -> str:
     return "".join(
         char for char in text if not char.isspace() and unicodedata.category(char) != "Cf"
     )
+
+
+def find_quotation(quote: str, text: str) -> tuple[int, int] | None:
+    """Return where a quotation starts and ends in a text, or None if the text lacks it.
+
+    White space makes no difference. A quotation should consist of whole words: "jp@acme.com"
+    is not a quotation from "info-jp@acme.com", although all of its characters are there.
+
+    The boundaries of words are found by heuristics, and not by a complete, Unicode-aware
+    tokenization. Some pieces are therefore accepted: "jp@acme.com" can match inside
+    "info/jp@acme.com", "AI" inside "AI–native" (with a dash), and "50" inside "50%".
+    """
+    wanted, squeezed = squeeze(quote), squeeze(text)
+    visible = [index for index, char in enumerate(text) if squeeze(char)]
+    inside = {
+        index
+        for token in _TOKEN.finditer(text)
+        for index in range(token.start() + 1, token.end())
+    }
+    position = squeezed.find(wanted) if wanted else -1
+    while position >= 0:
+        start, end = visible[position], visible[position + len(wanted) - 1] + 1
+        if start not in inside and end not in inside:
+            return start, end
+        position = squeezed.find(wanted, position + 1)
+    return None
 
 
 def contains_address(text: str, address: str) -> bool:

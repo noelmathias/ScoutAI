@@ -9,7 +9,7 @@ not have, and short mentions of gold facts whose own page the crawl did not visi
 
 loads the pages on which something new has to be looked for. ``--refresh`` loads all pages
 again, which is only useful together with a new profile. A page that cannot be loaded stays
-as it was. Websites change, so gold facts can lose their proof; they have to be verified again.
+as it was. Websites change, so gold facts can lose their proof; they have to be checked again.
 """
 
 import argparse
@@ -57,6 +57,7 @@ from app.evaluation.sources import (
     Quotation,
     Sources,
     contains_address,
+    find_quotation,
     squeeze,
     states,
     unproven_facts,
@@ -192,7 +193,11 @@ def look_up(page: PageText, wanted: Wanted, captured_on: date) -> CapturedPage:
         quotations=[
             result
             for key, result in found.items()
-            if not any(key in other for other in found if other != key)  # Part of another one.
+            if not any(
+                find_quotation(result.text, other.text)  # Part of another one.
+                for other_key, other in found.items()
+                if other_key != key
+            )
         ],
         not_found=[quote for quote, result in results.items() if result is None],
         mentions=list(dict.fromkeys(filter(None, mentions))),
@@ -212,18 +217,14 @@ def _leads_to(url: str, target: str) -> bool:
 
 def _find(quote: str, page: PageText) -> Quotation | None:
     """Return a quotation in the spelling of the page, with its line breaks."""
-    wanted = squeeze(quote)
     places = [
         (Place.TEXT, "\n".join(page.lines)),
         (Place.TITLE, page.title),
         *((Place.DESCRIPTION, text) for text in page.descriptions),
     ]
     for place, text in places:
-        start = squeeze(text).find(wanted)
-        if wanted and start >= 0:
-            visible = [index for index, char in enumerate(text) if squeeze(char)]
-            end = visible[start + len(wanted) - 1] + 1
-            return Quotation(text=text[visible[start] : end], place=place)
+        if span := find_quotation(quote, text):
+            return Quotation(text=text[slice(*span)], place=place)
     return None
 
 

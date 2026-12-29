@@ -111,7 +111,14 @@ def test_quotation_is_saved_in_the_spelling_of_the_page(
 
 @pytest.mark.parametrize(
     "quote",
-    ["the scheduling platform", "Scheduling platforms", "Not visible", "Acme sells", "\u200b"],
+    [
+        "the scheduling platform",
+        "Scheduling platforms",
+        "wo & three",  # A piece of a word.
+        "Not visible",
+        "Acme sells",
+        "\u200b",
+    ],
 )
 def test_quotation_that_is_not_on_the_page_is_remembered(quote: str) -> None:
     page = look_up(quote)

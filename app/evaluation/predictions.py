@@ -3,10 +3,14 @@
 The profiles are read through the output schema, and are never changed.
 """
 
-from collections.abc import Collection
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, HttpUrl, NonNegativeInt
+from pydantic import BaseModel, Field, HttpUrl
 
 from app.evaluation.dataset import BenchmarkError, parse_model, read_json
 from app.evaluation.normalize import url_key
@@ -14,6 +18,7 @@ from app.schemas import (
     AudienceSegment,
     CompanyOverview,
     CompanyProfile,
+    ConfidenceBasis,
     ContactPoint,
     Fact,
     TeamMember,
@@ -40,8 +45,52 @@ def load_profiles(path: Path) -> dict[str, CompanyProfile]:
     return profiles
 
 
+def fingerprint(models: Iterable[BaseModel]) -> str:
+    """Return the SHA-256 of the models' content. The formatting of files does not matter."""
+    data = [model.model_dump(mode="json") for model in models]
+    text = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+Count = Annotated[int, Field(strict=True, ge=0)]  # Not "2", 2.0 or false.
+
+
 class _Claims(BaseModel):
-    rejected: NonNegativeInt
+    """Counts of one company, as ``ClaimMetrics`` in ``app/metrics.py`` defines them."""
+
+    claims: Count
+    supported: Count
+    rejected: Count
+    quotations_verified: Count
+    added_by_program: Count
+
+    def contradiction(self) -> str | None:
+        """Say why no run can have these counts, or return None if one can.
+
+        Every claim is either supported or rejected, and has exactly one quotation. The number
+        of claims itself has no limit that could be checked here.
+        """
+        for name in ("supported", "rejected", "quotations_verified"):
+            if (count := getattr(self, name)) > self.claims:
+                return f"{name} is {count}, but claims is only {self.claims}"
+        if self.supported + self.rejected != self.claims:
+            return (
+                f"supported ({self.supported}) and rejected ({self.rejected}) do not add up to "
+                f"claims ({self.claims})"
+            )
+        return None
+
+    def fit(self, basis: ConfidenceBasis) -> bool:
+        """Tell whether the rates that the profile publishes follow from these counts."""
+        total = self.claims + self.added_by_program
+
+        def follows(part: int, published: float) -> bool:
+            rate = (part + self.added_by_program) / total if total else 0.0
+            return abs(rate - published) <= 0.005 + 1e-9  # Published with two digits.
+
+        return follows(self.supported, basis.validation_pass_rate) and follows(
+            self.quotations_verified, basis.evidence_coverage
+        )
 
 
 class _CompanyMetrics(BaseModel):
@@ -53,20 +102,49 @@ class _RunMetrics(BaseModel):
     """The only part of ``metrics.json`` that is needed here. Everything else is ignored."""
 
     companies: list[_CompanyMetrics]
+    predictions: str | None = None  # Fingerprint of the profiles, if somebody has added it.
 
 
-def load_rejected_claims(path: Path, domains: Collection[str]) -> dict[str, int]:
-    """Read from ``metrics.json`` how many claims the extraction itself has rejected.
+@dataclass(frozen=True, slots=True)
+class RejectedClaims:
+    """How many claims the extraction itself has rejected, by company domain."""
+
+    counts: dict[str, int]
+    names_predictions: bool  # The file has the profiles' fingerprint. It does not cover counts.
+
+
+def load_rejected_claims(path: Path, profiles: Mapping[str, CompanyProfile]) -> RejectedClaims:
+    """Read the numbers of rejected claims, and refuse those that cannot be right.
+
+    The counts have to be possible, and to fit the rates in the profiles. A fingerprint in the
+    file has to be that of the profiles. None of this proves that the counts are authentic: the
+    fingerprint does not cover them, and other counts can have the same rates. For a proof, the
+    extraction would have to write a fingerprint of its metrics, which it does not do.
 
     Raises:
-        BenchmarkError: If the file cannot be used, or is about other companies than the
-            profiles. It then belongs to another run.
+        BenchmarkError: If the file cannot be used, has impossible counts, or belongs to
+            another run.
     """
     metrics = parse_model(_RunMetrics, read_json(path), path)
-    rejected = {_domain(item.website_url): item.claims.rejected for item in metrics.companies}
-    if set(rejected) != set(domains):
+    claims = {_domain(item.website_url): item.claims for item in metrics.companies}
+    if set(claims) != set(profiles) or len(claims) != len(metrics.companies):
         raise BenchmarkError(f"{path.name} is about other companies than the profiles")
-    return rejected
+    for domain, item in claims.items():
+        if problem := item.contradiction():
+            raise BenchmarkError(f"{path.name} has impossible counts for {domain}: {problem}")
+    names_predictions = bool(metrics.predictions)  # An empty fingerprint is a missing one.
+    if names_predictions and metrics.predictions != fingerprint(profiles.values()):
+        raise BenchmarkError(f"{path.name} belongs to other predictions (another fingerprint)")
+    for domain, profile in profiles.items():
+        if not claims[domain].fit(profile.confidence_basis):
+            raise BenchmarkError(
+                f"{path.name} belongs to another run: its claims about {domain} do not match "
+                "the confidence_basis of the profile"
+            )
+    return RejectedClaims(
+        counts={domain: item.rejected for domain, item in claims.items()},
+        names_predictions=names_predictions,
+    )
 
 
 def company_domain(profile: CompanyProfile) -> str:

@@ -13,7 +13,13 @@ from app.evaluation.dataset import (
     VerificationStatus,
     load_dataset,
 )
-from app.evaluation.predictions import load_profiles, load_rejected_claims
+from app.evaluation.predictions import (
+    RejectedClaims,
+    fingerprint,
+    load_profiles,
+    load_rejected_claims,
+)
+from app.schemas import CompanyProfile
 from tests.evaluation_builders import (
     DOMAIN,
     HOME,
@@ -22,6 +28,7 @@ from tests.evaluation_builders import (
     dataset_payload,
     fact_payload,
     make_dataset,
+    make_profile,
     profile_payload,
 )
 
@@ -190,21 +197,90 @@ def test_invalid_profiles_are_refused(tmp_path: Path, content: Any, message: str
         load_profiles(save(tmp_path / "output.json", content))
 
 
-def test_rejected_claims_are_read_from_the_metrics(tmp_path: Path) -> None:
-    metrics = {
-        "llm_model": "any",
-        "companies": [
-            {"website_url": HOME, "claims": {"claims": 9, "rejected": 2}, "error": None},
-            {"website_url": "https://other.com/", "claims": {"rejected": 0}},
-        ],
-    }
+def profile_with_rates(passed: float = 0.78, cited: float = 0.89) -> CompanyProfile:
+    """Return the profile of a run with 9 claims, of which 2 were rejected."""
+    payload = profile_payload()
+    payload["confidence_basis"] = {"validation_pass_rate": passed, "evidence_coverage": cited}
+    return CompanyProfile.model_validate(payload)
+
+
+def metrics_payload(**claims: int) -> dict[str, Any]:
+    counts = {"claims": 9, "supported": 7, "rejected": 2, "quotations_verified": 8}
+    company = {"website_url": HOME, "claims": counts | {"added_by_program": 0} | claims}
+    return {"llm_model": "any", "companies": [company | {"error": None}]}
+
+
+def test_metrics_without_a_fingerprint_have_to_fit_the_profiles(tmp_path: Path) -> None:
+    path = save(tmp_path / "metrics.json", metrics_payload())
+    rejected = load_rejected_claims(path, {DOMAIN: profile_with_rates()})
+    assert rejected == RejectedClaims({DOMAIN: 2}, names_predictions=False)
+
+
+def test_metrics_with_the_fingerprint_of_the_profiles_name_them(tmp_path: Path) -> None:
+    profile = profile_with_rates()
+    metrics = metrics_payload() | {"predictions": fingerprint([profile])}
+    rejected = load_rejected_claims(save(tmp_path / "metrics.json", metrics), {DOMAIN: profile})
+    assert rejected == RejectedClaims({DOMAIN: 2}, names_predictions=True)
+
+
+def test_metrics_with_another_fingerprint_are_refused(tmp_path: Path) -> None:
+    """The counts fit, but the profile differs in something else."""
+    metrics = metrics_payload() | {"predictions": fingerprint([profile_with_rates()])}
     path = save(tmp_path / "metrics.json", metrics)
-    assert load_rejected_claims(path, [DOMAIN, "other.com"]) == {DOMAIN: 2, "other.com": 0}
+    other = profile_with_rates().model_copy(update={"confidence_score": 0.1})
+    with pytest.raises(BenchmarkError, match="belongs to other predictions"):
+        load_rejected_claims(path, {DOMAIN: other})
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"claims": 106, "rejected": 99},
+        {"supported": 6, "rejected": 3},
+        {"quotations_verified": 9},
+        {"added_by_program": 3},
+        {"claims": 0, "supported": 0, "rejected": 0, "quotations_verified": 0},
+    ],
+)
+@pytest.mark.parametrize("has_fingerprint", [False, True])
+def test_arbitrary_counts_are_refused(
+    tmp_path: Path, claims: dict[str, int], has_fingerprint: bool
+) -> None:
+    profile, metrics = profile_with_rates(), metrics_payload(**claims)
+    if has_fingerprint:
+        metrics["predictions"] = fingerprint([profile])
+    with pytest.raises(BenchmarkError, match="belongs to another run: its claims about acme.com"):
+        load_rejected_claims(save(tmp_path / "metrics.json", metrics), {DOMAIN: profile})
+
+
+def test_addresses_that_the_program_added_count_as_claims(tmp_path: Path) -> None:
+    path = save(tmp_path / "metrics.json", metrics_payload(added_by_program=1))
+    profile = profile_with_rates(passed=0.8, cited=0.9)
+    assert load_rejected_claims(path, {DOMAIN: profile}).counts == {DOMAIN: 2}
+
+
+def test_run_without_any_claims_has_rates_of_zero(tmp_path: Path) -> None:
+    nothing = dict.fromkeys(("claims", "supported", "rejected", "quotations_verified"), 0)
+    path = save(tmp_path / "metrics.json", metrics_payload(**nothing))
+    profile = profile_with_rates(passed=0, cited=0)
+    assert load_rejected_claims(path, {DOMAIN: profile}).counts == {DOMAIN: 0}
+
+
+def test_metrics_about_other_companies_are_refused(tmp_path: Path) -> None:
+    path = save(tmp_path / "metrics.json", metrics_payload())
+    profile = profile_with_rates()
+    for profiles in ({}, {"other.com": profile}, {DOMAIN: profile, "other.com": profile}):
+        with pytest.raises(BenchmarkError, match="about other companies"):
+            load_rejected_claims(path, profiles)
+    twice = metrics_payload()
+    twice["companies"] *= 2
     with pytest.raises(BenchmarkError, match="about other companies"):
-        load_rejected_claims(path, [DOMAIN])
+        load_rejected_claims(save(path, twice), {DOMAIN: profile})
 
 
 @pytest.mark.parametrize("content", [[], {}, {"companies": [{"website_url": HOME}]}])
 def test_invalid_metrics_are_refused(tmp_path: Path, content: Any) -> None:
     with pytest.raises(BenchmarkError, match="metrics.json is not valid"):
-        load_rejected_claims(save(tmp_path / "metrics.json", content), [DOMAIN])
+        load_rejected_claims(
+            save(tmp_path / "metrics.json", content), {DOMAIN: make_profile()}
+        )

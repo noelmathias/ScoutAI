@@ -5,7 +5,7 @@ Every statement of a profile gets one verdict:
 * *Correct*: it has an accepted wording of a verified fact.
 * *Incorrect*: the benchmark knows this field of the company, but not this value. Saying
   a fact twice is also incorrect the second time, and so is a value for something that
-  the company does not publish.
+  was not found on the pages checked.
 * *Not scored*: the benchmark has nothing verified to compare it with.
 
 A verified fact that no statement matches is missed. Names, titles and LinkedIn profiles
@@ -242,7 +242,7 @@ def _judge_unknown(known: Sequence[GoldFact]) -> tuple[Verdict, str]:
     if verified:
         return Verdict.INCORRECT, "not in the benchmark"
     if any(fact.status is VerificationStatus.UNAVAILABLE for fact in known):
-        return Verdict.INCORRECT, "not published on any of the pages checked"
+        return Verdict.INCORRECT, "not found on the pages checked"
     return Verdict.NOT_SCORED, "the benchmark has nothing verified to compare it with"
 
 

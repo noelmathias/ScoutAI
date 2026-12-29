@@ -53,6 +53,7 @@ def dataset_payload() -> dict[str, Any]:
         "captured_on": "2026-01-31",
         "scope": "Invented.",
         "method": "Invented.",
+        "human_audited": False,
         "selection_rules": {"company_overview": "Invented."},
         "companies": [{"domain": DOMAIN, "name": "Acme", "pages_checked": [HOME, TEAM]}],
         "facts": [

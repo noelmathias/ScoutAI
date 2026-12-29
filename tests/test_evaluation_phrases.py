@@ -80,8 +80,74 @@ def test_a_denied_claim_is_not_made(text: str) -> None:
     assert any("scheduling" in words for words in reading.unexplained)
 
 
-def test_a_negation_only_affects_its_own_clause() -> None:
-    assert read_claims("It needs no paper, and sends reminders.", CLAIMS).found == [2]
+FEATURES = [["authentication"], ["storage"], ["edge functions"]]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Acme has no authentication, storage or edge functions.",
+        "Acme has no authentication, storage, and edge functions.",
+        "Acme lacks authentication and storage.",
+        "Acme is lacking authentication, edge functions and storage.",
+        "Acme does not offer authentication or provide storage.",
+        "Acme has neither authentication nor storage.",
+        "Acme works without authentication, storage and edge functions.",
+        "Acme does everything except authentication and storage.",
+        "Acme fails to provide authentication and storage.",
+        "Acme has none of these: authentication, storage, edge functions.",
+        "Acme not only lacks authentication but also storage.",
+        "Acme doesn't offer authentication and get storage.",
+        "Acme doesn't offer authentication and have storage.",
+    ],
+)
+def test_a_denied_list_has_no_claims_at_all(text: str) -> None:
+    reading = read_claims(text, FEATURES, names=["Acme"])
+    assert reading.found == []
+    assert reading.unexplained
+
+
+@pytest.mark.parametrize(
+    ("text", "unexplained"),
+    [
+        ("Acme offers not only authentication but also storage.", []),
+        ("Acme doesn't just offer authentication, it offers storage.", []),
+        ("Acme is a no-code tool with authentication and storage.", ["no-code"]),
+        ("Acme never sleeps: it offers authentication and storage.", ["never sleeps"]),
+        ("Acme has no downtime: every team has authentication and storage.", ["no downtime"]),
+    ],
+)
+def test_confirmed_claims_are_found_although_they_follow_a_no(
+    text: str, unexplained: list[str]
+) -> None:
+    reading = read_claims(text, FEATURES, names=["Acme"])
+    assert (reading.found, reading.unexplained) == ([0, 1], unexplained)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It needs no paper, and sends reminders.",
+        "It needs no paper but has reminders.",
+        "It lacks payroll and offers reminders.",
+        "Without paper, clinics get reminders.",
+        "It not only lacks payroll but also offers reminders.",
+        "It needs no paper: it mails reminders.",
+        "It has no payroll; reminders are free.",
+        "It has no payroll. Reminders are free.",
+    ],
+)
+def test_a_negation_ends_with_its_statement(text: str) -> None:
+    assert read_claims(text, CLAIMS).found == [2]
+
+
+def test_a_negation_without_a_clear_end_gives_no_credit() -> None:
+    """The program does not know the verb, so it assumes the worse case."""
+    assert read_claims("It needs no paper, and mails reminders.", CLAIMS).found == []
+
+
+def test_a_negation_between_the_parts_of_a_phrase_denies_it() -> None:
+    assert read_claims("Clinics book rooms, but not appointments.", CLAIMS).found == []
 
 
 def test_words_without_content_and_the_companys_name_are_no_statement() -> None:

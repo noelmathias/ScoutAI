@@ -1,9 +1,10 @@
 """Command-line entry point of the evaluation.
 
-Compares finished company profiles with the gold dataset, prints a summary, and writes
-all results to a report. This needs no network and no LLM, and never changes a profile.
+Compares finished company profiles with the gold dataset, and prints a summary. All results
+are only written to a file if ``--report`` names one. This needs no network and no LLM, and
+never changes a profile.
 
-    python -m app.evaluate --predictions output/output.json --gold evaluation/gold_dataset.json
+    python -m app.evaluate --metrics evaluation/sample_metrics.json
 """
 
 import argparse
@@ -20,16 +21,27 @@ from app.evaluation.report import EvaluationReport, evaluate
 from app.evaluation.sources import Sources, unproven_facts
 from app.evaluation.summary import render
 
+UNPROVEN_METRICS = (
+    "The metrics have no fingerprint of the predictions, so it is not established that they "
+    "belong together. The numbers of rejected claims fit the rates in the profiles, but could "
+    "be those of a similar run."
+)
+UNVERIFIED_COUNTS = (
+    "The metrics name these predictions with a matching fingerprint. It does not cover the "
+    "numbers of rejected claims, so their origin is not verified."
+)
+
 
 def main(argv: Sequence[str] = ()) -> int:
     """Run the command line and return a process exit code.
 
     0 means that the evaluation was done, whatever the scores are. 2 means that an input
-    is missing or invalid; nothing is written then.
+    is missing or invalid; nothing is written then. Without ``--report``, nothing is ever
+    written.
     """
     parser = argparse.ArgumentParser(
         prog="python -m app.evaluate",
-        description="Measure company profiles against verified facts.",
+        description="Measure company profiles against reference facts.",
     )
     parser.add_argument(
         "--predictions",
@@ -41,7 +53,7 @@ def main(argv: Sequence[str] = ()) -> int:
         "--gold",
         type=Path,
         default=EVALUATION_DIR / "gold_dataset.json",
-        help="the verified facts (default: evaluation/gold_dataset.json)",
+        help="the reference facts (default: evaluation/gold_dataset.json)",
     )
     parser.add_argument(
         "--sources",
@@ -52,13 +64,12 @@ def main(argv: Sequence[str] = ()) -> int:
     parser.add_argument(
         "--metrics",
         type=Path,
-        help="metrics.json of the same run, to report the claims that it rejected",
+        help="metrics.json of the same run; without it, the number of rejected claims is unknown",
     )
     parser.add_argument(
         "--report",
         type=Path,
-        default=EVALUATION_DIR / "report.json",
-        help="where to write the results (default: evaluation/report.json)",
+        help="write every single result to this file (default: only print the summary)",
     )
     args = parser.parse_args(argv)
     try:
@@ -71,13 +82,20 @@ def main(argv: Sequence[str] = ()) -> int:
     except BenchmarkError as exc:
         _print(f"Invalid input: {exc}", sys.stderr)
         return 2
-    report = evaluate(dataset, profiles, sources, rejected)
-    try:
-        _write(args.report, report)
-    except OSError as exc:
-        _print(f"The report cannot be written: {exc.strerror}", sys.stderr)
-        return 2
-    _print(f"{render(report)}\n\nEvery single result is in {args.report}", sys.stdout)
+    notes = []
+    if rejected:
+        notes.append(UNVERIFIED_COUNTS if rejected.names_predictions else UNPROVEN_METRICS)
+    report = evaluate(dataset, profiles, sources, rejected.counts if rejected else None, notes)
+    if args.report:
+        try:
+            _write(args.report, report)
+        except OSError as exc:
+            _print(f"The report cannot be written: {exc.strerror}", sys.stderr)
+            return 2
+        ending = f"Every single result is in {args.report}"
+    else:
+        ending = "No report was written. Use --report to save every single result."
+    _print(f"{render(report)}\n\n{ending}", sys.stdout)
     return 0
 
 

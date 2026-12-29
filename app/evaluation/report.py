@@ -4,14 +4,12 @@ A report depends on nothing but its inputs. It has no times and no paths, so the
 inputs always give the same report, on every computer.
 """
 
-import hashlib
-import json
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from app.evaluation.confidence import CompanyConfidence, ConfidenceReport, assess_confidence
 from app.evaluation.dataset import FactCategory, GoldDataset, VerificationStatus
@@ -29,6 +27,7 @@ from app.evaluation.matching import (
     Verdict,
     match_company,
 )
+from app.evaluation.predictions import fingerprint
 from app.evaluation.scoring import (
     MacroScores,
     Scores,
@@ -40,6 +39,10 @@ from app.evaluation.scoring import (
 from app.evaluation.sources import Sources
 from app.schemas import CompanyProfile, ProcessingStatus, Score, StrictModel
 
+NOT_AUDITED = (
+    "The reference facts were selected and checked with the help of an AI model that knew "
+    "ScoutAI's results. No person has audited them independently, so they can have mistakes."
+)
 NOTES = (
     "Recall is the share of the benchmark's facts that was found. The benchmark is a "
     "selection, so recall does not say how much of a whole website was found.",
@@ -52,7 +55,9 @@ class BenchmarkInfo(StrictModel):
     version: str
     captured_on: date
     companies: int
-    verified_facts: int = Field(description="Only these are scored.")
+    human_audited: bool = Field(description="A person has checked the facts independently.")
+    method: str = Field(description="How the facts were selected and checked.")
+    scored_facts: int = Field(description="With the status 'verified'. Only these are scored.")
     pending_facts: int
     unavailable_facts: int
     scope: str
@@ -117,6 +122,7 @@ def evaluate(
     profiles: Mapping[str, CompanyProfile],
     sources: Sources,
     rejected_claims: Mapping[str, int] | None = None,
+    notes: Sequence[str] = (),
 ) -> EvaluationReport:
     """Compare profiles with the gold dataset.
 
@@ -126,6 +132,7 @@ def evaluate(
         profiles: By domain. Profiles of other companies are only listed.
         sources: What was found on the official pages.
         rejected_claims: What the extraction itself has rejected, by domain, if known.
+        notes: Remarks about the inputs, to be added to the report.
     """
     matches, evidence, problems = [], {}, []
     for company in dataset.companies:
@@ -165,14 +172,8 @@ def evaluate(
             ]
         ),
         findings=_findings(matches, problems),
-        notes=list(NOTES),
+        notes=[*([] if dataset.human_audited else [NOT_AUDITED]), *NOTES, *notes],
     )
-
-
-def fingerprint(models: Iterable[BaseModel]) -> str:
-    data = [model.model_dump(mode="json") for model in models]
-    text = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _benchmark_info(dataset: GoldDataset) -> BenchmarkInfo:
@@ -180,7 +181,9 @@ def _benchmark_info(dataset: GoldDataset) -> BenchmarkInfo:
         version=dataset.version,
         captured_on=dataset.captured_on,
         companies=len(dataset.companies),
-        verified_facts=dataset.count(VerificationStatus.VERIFIED),
+        human_audited=dataset.human_audited,
+        method=dataset.method,
+        scored_facts=dataset.count(VerificationStatus.VERIFIED),
         pending_facts=dataset.count(VerificationStatus.PENDING),
         unavailable_facts=dataset.count(VerificationStatus.UNAVAILABLE),
         scope=dataset.scope,

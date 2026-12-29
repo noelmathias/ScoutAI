@@ -44,9 +44,12 @@ def _introduction(report: EvaluationReport) -> str:
     benchmark = report.benchmark
     lines = [
         f"Benchmark {benchmark.version} of {benchmark.captured_on}: "
-        f"{benchmark.verified_facts} verified facts about {benchmark.companies} companies.",
+        f"{benchmark.scored_facts} reference facts about {benchmark.companies} companies.",
+        "A person has audited the reference facts."
+        if benchmark.human_audited
+        else "Selected and checked with the help of an AI model; not audited by a person.",
         f"Not scored: {benchmark.pending_facts} open questions and "
-        f"{benchmark.unavailable_facts} facts known to be unavailable.",
+        f"{benchmark.unavailable_facts} facts not found on the pages checked.",
     ]
     without = [item.company for item in report.companies if item.processing_status is None]
     if without:

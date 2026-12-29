@@ -1,4 +1,4 @@
-"""Evaluation: how good finished profiles are, measured against verified facts.
+"""Evaluation: how good finished profiles are, measured against reference facts.
 
 This package is separate from the extraction. It only reads what the extraction has
 written, uses none of its rules, and nothing in the extraction imports it. A mistake in

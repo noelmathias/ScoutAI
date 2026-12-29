@@ -1,22 +1,35 @@
 {
-  "note": "Taken from output/metrics.json of the run that made output/output.json. That file is not committed, because the rest of it describes one computer: timings and token counts.",
+  "note": "Taken from output/metrics.json of the run that made output/output.json. That file is not committed, because the rest of it describes one computer: timings and token counts. 'predictions' is the fingerprint of the profiles in output/output.json, as in evaluation/report.json.",
+  "predictions": "ae70e07876547c5a13f742bf35f85c38aef1b3249ad4e659ae2e6137452b794c",
   "companies": [
     {
       "website_url": "https://postman.com/",
       "claims": {
-        "rejected": 2
+        "claims": 16,
+        "supported": 14,
+        "rejected": 2,
+        "quotations_verified": 16,
+        "added_by_program": 0
       }
     },
     {
       "website_url": "https://supabase.com/",
       "claims": {
-        "rejected": 2
+        "claims": 14,
+        "supported": 12,
+        "rejected": 2,
+        "quotations_verified": 14,
+        "added_by_program": 0
       }
     },
     {
       "website_url": "https://vapi.ai/",
       "claims": {
-        "rejected": 3
+        "claims": 12,
+        "supported": 9,
+        "rejected": 3,
+        "quotations_verified": 12,
+        "added_by_program": 0
       }
     }
   ]

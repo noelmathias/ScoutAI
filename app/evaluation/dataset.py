@@ -1,15 +1,18 @@
 """The gold dataset: what a profile of each benchmark company should contain.
 
-Every fact was read on the company's own website, independently of ScoutAI's results.
-Anyone can check it: open ``source_url`` and search for ``quote``.
+An AI model selected the facts on the companies' own websites. It did not use ScoutAI's
+extraction, but it knew ScoutAI's results, so the selection was not independent of them. No
+person has audited the facts unless ``human_audited`` says so. Anyone can check one: open
+``source_url`` and search for ``quote``.
 
-Only verified facts are scored. The other two kinds make the limits of the dataset
-visible:
+Only facts with the status *verified* are scored. It means that the quotation was found on
+the official page and contains the fact, and not that a person has confirmed it. The other
+two kinds make the limits of the dataset visible:
 
 * A *pending* fact is an open question. A prediction that matches one is neither right
   nor wrong, so it is not scored.
-* An *unavailable* entry says that something was looked for, and that the company does
-  not publish it. Predicting it anyway is a mistake; leaving it out is correct.
+* An *unavailable* entry says that something was looked for, but not found on the pages
+  checked. Predicting it anyway counts as a mistake; leaving it out is correct.
 
 The dataset is a selection. Recall against it says how much of this selection was found,
 not how much of everything that the websites say.
@@ -66,9 +69,9 @@ ABOUT_A_PERSON = (FactCategory.TITLE, FactCategory.LINKEDIN)
 
 
 class VerificationStatus(StrEnum):
-    VERIFIED = "verified"  # Read on the company's website. The only kind that is scored.
+    VERIFIED = "verified"  # Quoted from the official page. The only kind that is scored.
     PENDING = "pending"  # A source or a decision is missing.
-    UNAVAILABLE = "unavailable"  # Looked for, and not published by the company.
+    UNAVAILABLE = "unavailable"  # Not found on the pages checked.
 
 
 Words = Annotated[str, StringConstraints(min_length=1, max_length=2_000)]
@@ -91,7 +94,7 @@ class GoldFact(StrictModel):
     source_url: HttpUrl | None = None
     quote: Words | None = Field(default=None, description="Exact words of the source.")
     status: VerificationStatus
-    notes: Words = Field(description="Scope of the verification, or what is missing.")
+    notes: Words = Field(description="What was checked, or what is missing.")
 
     @property
     def is_verified(self) -> bool:
@@ -149,7 +152,8 @@ class GoldDataset(StrictModel):
     version: Words
     captured_on: date = Field(description="When the websites were read.")
     scope: Words = Field(description="What the scores do and do not say.")
-    method: Words = Field(description="How and by whom the facts were verified.")
+    method: Words = Field(description="How and by whom the facts were selected and checked.")
+    human_audited: bool = Field(description="A person has checked the facts independently.")
     selection_rules: dict[FactCategory, Words]
     companies: list[GoldCompany] = Field(min_length=1)
     facts: list[GoldFact]

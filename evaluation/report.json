@@ -4,13 +4,15 @@
     "version": "1.0",
     "captured_on": "2026-12-29",
     "companies": 3,
-    "verified_facts": 100,
+    "human_audited": false,
+    "method": "The facts were selected and checked by Claude, an AI model, on 29 December 2026. It read the companies' own pages in a browser, with a separate script instead of ScoutAI's extraction, and included pages that ScoutAI had not visited. It knew ScoutAI's results, so the selection was not blind. A program has looked up every quotation on its page word for word, and checks that it contains the fact; what it found is in evaluation/sources. No person has audited the facts yet. To do so, open source_url and search for quote. A quotation may run over several lines of the page; if it is only in the page's title, in its meta description or in a link, the notes say so.",
+    "scored_facts": 100,
     "pending_facts": 7,
     "unavailable_facts": 8,
     "scope": "This is a selection. Recall says how much of it a profile has, not how much of everything that the websites say. Facts that are only on other pages than those listed under pages_checked are missing."
   },
   "fingerprints": {
-    "gold_dataset": "fb02e17713d22afd14547f51bd895235eab0fe95f137e66e0823ed8ce8d181eb",
+    "gold_dataset": "008e4a559d5e66c1f653c0b1961f10107219aedfe26a8fd4317ec11cf67537ce",
     "predictions": "ae70e07876547c5a13f742bf35f85c38aef1b3249ad4e659ae2e6137452b794c",
     "captured_pages": "cd4c4e30289cf98f03bf5d5b33518c9c7308fbd13f64e9a080fe67b6a45f2de2"
   },
@@ -1370,7 +1372,9 @@
     "evidence_problems": []
   },
   "notes": [
+    "The reference facts were selected and checked with the help of an AI model that knew ScoutAI's results. No person has audited them independently, so they can have mistakes.",
     "Recall is the share of the benchmark's facts that was found. The benchmark is a selection, so recall does not say how much of a whole website was found.",
-    "An incorrect statement repeats another one, or is not in the benchmark. If its evidence holds up, it can still be true; the benchmark then has a gap."
+    "An incorrect statement repeats another one, or is not in the benchmark. If its evidence holds up, it can still be true; the benchmark then has a gap.",
+    "The metrics name these predictions with a matching fingerprint. It does not cover the numbers of rejected claims, so their origin is not verified."
   ]
 }
