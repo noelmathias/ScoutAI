@@ -197,6 +197,56 @@ def test_undiscoverable_team_details_are_null() -> None:
     assert dumped == {"name": "Jane Doe", "role": None, "linkedin_url": None, "evidence": []}
 
 
+JANE = "https://www.linkedin.com/in/janedoe"
+ORIGINS = [
+    ("company_website", "website_linked"),
+    ("search_result", "externally_discovered_unverified"),
+]
+
+
+@pytest.mark.parametrize(("source", "status"), ORIGINS)
+def test_origin_of_a_profile_is_written_and_read_again(source: str, status: str) -> None:
+    fields = {
+        "name": "Jane Doe",
+        "role": "CEO",
+        "linkedin_url": JANE,
+        "linkedin_url_source": source,
+        "linkedin_verification_status": status,
+        "evidence": evidence(TEAM),
+    }
+
+    assert TeamMember.model_validate(fields).model_dump(mode="json") == fields
+
+
+def test_older_profile_without_an_origin_stays_valid_and_unchanged() -> None:
+    fields = {"name": "Jane Doe", "role": None, "linkedin_url": JANE, "evidence": []}
+
+    assert TeamMember.model_validate(fields).model_dump(mode="json") == fields
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"linkedin_url_source": "search_result"},
+        {"linkedin_verification_status": "website_linked"},
+        {"linkedin_url": JANE, "linkedin_url_source": "search_result"},
+        {"linkedin_url": JANE, "linkedin_verification_status": "website_linked"},
+        *(
+            {"linkedin_url": url, "linkedin_url_source": source, "linkedin_verification_status": s}
+            for url, source, s in [
+                (None, *ORIGINS[0]),
+                (JANE, "search_result", "website_linked"),
+                (JANE, "company_website", "externally_discovered_unverified"),
+                (JANE, "search_result", "verified"),
+            ]
+        ),
+    ],
+)
+def test_contradictory_origin_of_a_profile_is_rejected(fields: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        TeamMember(name="Jane Doe", **fields)
+
+
 @pytest.mark.parametrize("value", ["", "   ", "N/A", "unknown", "Not found.", "None", "-"])
 def test_placeholder_text_is_rejected(value: str) -> None:
     with pytest.raises(ValidationError) as exc_info:
@@ -234,7 +284,7 @@ def test_llm_cannot_supply_confidence(field: str) -> None:
 
 
 def test_llm_is_never_asked_for_confidence_or_status() -> None:
-    schema = json.dumps(ExtractedFacts.model_json_schema()).lower()
+    schema = json.dumps(ExtractedClaims.model_json_schema()).lower()
 
     assert "confidence" not in schema
     assert "status" not in schema

@@ -4,7 +4,7 @@
   {
    "url": "https://docs.vapi.ai/support",
    "captured_on": "2026-12-29",
-   "looked_for": "428db8c61043d7c0",
+   "looked_for": "a87e26c26da34db3",
    "quotations": [
     {
      "text": "Contact support at support@vapi.ai",
@@ -36,7 +36,7 @@
   {
    "url": "https://vapi.ai/",
    "captured_on": "2026-12-29",
-   "looked_for": "68e380a90129367e",
+   "looked_for": "c988bb47bb7730a1",
    "quotations": [
     {
      "text": "The platform for developers creating conversational voice AI.",
@@ -78,15 +78,25 @@
   {
    "url": "https://vapi.ai/blog/jayson-noland-cfo",
    "captured_on": "2026-12-29",
-   "looked_for": "2665d120ffcc4889",
+   "looked_for": "da320cf28a4f8f6f",
    "quotations": [
     {
      "text": "Vapi is proud to welcome Jayson Noland as its Chief Financial Officer.",
      "place": "text"
+    },
+    {
+     "text": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice",
+     "place": "text"
+    },
+    {
+     "text": "Meet Jeff Liu, Vapi’s New SVP of Engineering",
+     "place": "text"
     }
    ],
    "not_found": [],
-   "mentions": [],
+   "mentions": [
+    "Meet Jeff Liu, Vapi’s New SVP of Engineering"
+   ],
    "links": []
   },
   {
@@ -106,15 +116,17 @@
   {
    "url": "https://vapi.ai/blog/meet-nathalie-criou",
    "captured_on": "2026-12-29",
-   "looked_for": "06ce3f568b2d022c",
+   "looked_for": "f67a097f8e6141d1",
    "quotations": [
     {
-     "text": "Nathalie Criou joined Vapi as VP of Product.",
+     "text": "A few months ago, Nathalie Criou joined Vapi as VP of Product.",
      "place": "text"
     }
    ],
    "not_found": [],
-   "mentions": [],
+   "mentions": [
+    "Meet Jeff Liu, Vapi’s New SVP of Engineering"
+   ],
    "links": []
   },
   {
@@ -152,7 +164,7 @@
   {
    "url": "https://vapi.ai/customers",
    "captured_on": "2026-12-29",
-   "looked_for": "ef4cf0b4b800e5ab",
+   "looked_for": "b9202c7c9095d6bd",
    "quotations": [
     {
      "text": "From small businesses to global enterprises, Vapi enables organizations of all kinds to speak human to their customers",
@@ -166,7 +178,7 @@
   {
    "url": "https://vapi.ai/platform",
    "captured_on": "2026-12-29",
-   "looked_for": "269c9dac052aa756",
+   "looked_for": "66bcef85831b2152",
    "quotations": [
     {
      "text": "Every capability is accessible via REST API.",
@@ -192,7 +204,7 @@
   {
    "url": "https://vapi.ai/pricing",
    "captured_on": "2026-12-29",
-   "looked_for": "593b57d5771cdc43",
+   "looked_for": "c69f27ce12abf89a",
    "quotations": [
     {
      "text": "For builders & early teams",
@@ -205,6 +217,31 @@
    ],
    "not_found": [],
    "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://vapi.ai/vapicon-2026",
+   "captured_on": "2026-12-29",
+   "looked_for": "47c1a20275a28d25",
+   "quotations": [
+    {
+     "text": "Jordan Dearsley\nFounder & CEO @ Vapi",
+     "place": "text"
+    },
+    {
+     "text": "Nikhil Gupta\nFounder & CTO @ Vapi",
+     "place": "text"
+    },
+    {
+     "text": "Alex Tandy\nHead of Product @ Vapi",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Jordan Dearsley",
+    "Nikhil Gupta"
+   ],
    "links": []
   }
  ]

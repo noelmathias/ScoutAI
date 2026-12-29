@@ -19,6 +19,7 @@ from app.schemas import (
     CrawlMetadata,
     ExtractedClaims,
     SectionStatus,
+    TeamMember,
 )
 from app.validator import ValidationReport, calculate_score, score_confidence, validate_claims
 
@@ -793,6 +794,10 @@ def with_results(page: Any, *results: tuple[str, str]) -> CompanyDocument:
     return make_company(page).model_copy(update={"navigation": make_navigation(*results)})
 
 
+def origin_of(member: TeamMember) -> tuple[str | None, str | None]:
+    return member.linkedin_url_source, member.linkedin_verification_status
+
+
 def test_search_adds_the_profile_that_the_website_does_not_link() -> None:
     page = make_page(ABOUT_TEXT)  # Without links to LinkedIn.
     result = ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE)
@@ -803,6 +808,7 @@ def test_search_adds_the_profile_that_the_website_does_not_link() -> None:
 
     [member] = report.facts.leadership
     assert str(member.linkedin_url) == FOUND_PROFILE
+    assert origin_of(member) == ("search_result", "externally_discovered_unverified")
     [record] = report.profiles
     assert (record.name, str(record.linkedin_url)) == ("Jane Doe", FOUND_PROFILE)
     assert (record.origin, record.source_url) == ("search_result", None)
@@ -828,6 +834,39 @@ def test_profile_of_a_person_who_is_not_kept_is_not_recorded() -> None:
         str(record.linkedin_url) for record in merged.profiles
     ]
     assert merged.profiles == first.profiles
+    assert origin_of(later.facts.leadership[0])[0] == "search_result"
+    [kept] = merged.facts.leadership
+    assert origin_of(kept) == ("company_website", "website_linked")
+
+
+def test_each_leader_has_the_origin_of_their_own_profile() -> None:
+    john = "https://www.linkedin.com/in/johnroe"
+    text = f"{ABOUT_TEXT}\n\nJohn Roe, CTO of Acme\n\nMia Wong, CFO of Acme"
+    page = make_page(text, profiles={john: "John Roe, CTO of Acme"})
+    results = [
+        ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE),
+        ("John Roe - CTO - Acme | LinkedIn", "https://www.linkedin.com/in/john-from-search"),
+        # Similar names are not enough.
+        ("Mia Wong-Smith - CFO - Acme | LinkedIn", "https://www.linkedin.com/in/mia-w-smith"),
+        ("Maria Wong - CFO - Acme | LinkedIn", "https://www.linkedin.com/in/maria-wong"),
+    ]
+    claims = [
+        leader(),
+        leader(name="John Roe", role="CTO", quote="John Roe, CTO of Acme"),
+        leader(name="Mia Wong", role="CFO", quote="Mia Wong, CFO of Acme"),
+    ]
+
+    facts = validate(make_claims(leadership=claims), with_results(page, *results)).facts
+
+    found = {
+        member.name: (member.linkedin_url and str(member.linkedin_url), *origin_of(member))
+        for member in facts.leadership
+    }
+    assert found == {
+        "Jane Doe": (FOUND_PROFILE, "search_result", "externally_discovered_unverified"),
+        "John Roe": (john, "company_website", "website_linked"),
+        "Mia Wong": (None, None, None),
+    }
 
 
 def test_profile_on_the_website_counts_more_than_a_search_result() -> None:
@@ -835,7 +874,9 @@ def test_profile_on_the_website_counts_more_than_a_search_result() -> None:
 
     report = validate(make_claims(), with_results(ABOUT_PAGE, result))
 
-    assert str(report.facts.leadership[0].linkedin_url) == "https://www.linkedin.com/in/janedoe"
+    [member] = report.facts.leadership
+    assert str(member.linkedin_url) == "https://www.linkedin.com/in/janedoe"
+    assert origin_of(member) == ("company_website", "website_linked")
     [record] = report.profiles
     assert (record.origin, str(record.source_url)) == ("company_website", "https://acme.com/")
     assert record.search_query is None

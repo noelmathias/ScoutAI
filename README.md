@@ -4,12 +4,17 @@ An autonomous company intelligence and lead enrichment agent. Given a company's
 website, ScoutAI crawls the relevant pages, extracts their content and uses a locally
 hosted LLM to produce a structured company profile: what the company does, who it is
 for, how to contact it and who leads it. Every fact carries the page and the exact
-words it is based on.
+words it is based on. LinkedIn profiles are the exception: they only say where they were found.
 
 The LLM only proposes facts, each with its evidence. Deterministic code checks that the
 cited page exists, that the quotation is on the website word for word, and that email
-addresses, leaders, job titles and LinkedIn profiles are really stated there. It also
-calculates the confidence score.
+addresses, leaders and job titles are really stated there. It also calculates the confidence
+score.
+
+**LinkedIn profiles are never opened.** Each one is either linked on the company's website next
+to the person's name, or, with the optional [Google search](#google-search-optional), taken from
+a search result. A profile from a search result is **not verified**, and `output.json` marks it
+as `externally_discovered_unverified`.
 
 **These checks do not guarantee that a fact is right.** Overviews and audiences are compared
 with their quotations by heuristics, such as shared words. A sentence can therefore pass
@@ -20,13 +25,14 @@ real output for postman.com, supabase.com and vapi.ai, and needs neither Ollama 
 installation. See [Sample output](#sample-output).
 
 **How good is it?** Measured against 100 reference facts from the companies' own websites,
-98.3% of the scored statements match the benchmark (precision), and 57.0% of the facts are
-found (recall). F1 is 72.2%. Read these numbers with care:
+87.7% of the scored statements match the benchmark (precision), and 71.0% of the facts are
+found (recall). F1 is 78.5%. Read these numbers with care:
 
 - An AI model selected and checked the reference facts, and **no person has audited them
   independently**.
 - It already knew ScoutAI's output, so the precision may be optimistic.
-- Three companies are a small sample.
+- Three companies are a small sample, and ScoutAI was developed with the same three. The numbers
+  do not show how well it works for others.
 
 See [Evaluation](#evaluation) for the details.
 
@@ -227,13 +233,29 @@ LinkedIn profile, the profile can come from a search result. The result's title 
 with exactly that name, the title or snippet must name the company, and no second profile may
 match. ScoutAI cannot open the profile to check it.
 
-`output.json` does not show which profiles these are. `metrics.json` does: for every company,
+Every leader with a LinkedIn profile has two more fields in `output.json`:
+
+| `linkedin_url_source` | `linkedin_verification_status` | What is known |
+| --- | --- | --- |
+| `company_website` | `website_linked` | A page of the company links the profile next to the person's name. That the profile is really theirs, and up to date, has not been checked |
+| `search_result` | `externally_discovered_unverified` | Google's result, read through SerpApi, names the person and the company. No page of the company confirms the profile |
+
+What this does and does not prove:
+
+- **Checked against the company's pages:** the leader's name and job title. Their `evidence` is
+  about these two, and never about a profile from a search.
+- **Only found by a search:** the address of the profile. It can belong to a namesake at the same
+  company, or be out of date.
+- **Not checked at all:** whether the person still has the job. LinkedIn may show another title
+  than the company's page, and ScoutAI does not compare them.
+
+The search behind each profile is in `metrics.json`: for every company,
 `claims.linkedin_profiles` has one entry for each LinkedIn profile in the output.
 
 | Field | Meaning |
 | --- | --- |
 | `name`, `linkedin_url` | As in `output.json` |
-| `origin` | `company_website`, or `search_result` for a profile that no page confirms |
+| `origin` | The same as `linkedin_url_source` |
 | `source_url` | The page that links the profile next to the name; `null` for a search result |
 | `search_query`, `search_result_title` | The search that found it, and the title it was accepted for |
 
@@ -380,7 +402,7 @@ confidence score.
 | Audience | The quotation names the group, and is not a testimonial or about a single customer, a form or the company's own staff |
 | Contact | The program found the address on the site, and its domain belongs to the company |
 | Leader | The page ties name, job title and company together; see below |
-| LinkedIn profile | The program found the link next to that person's name, or a search result names person and company, see [Google search](#google-search-optional) |
+| LinkedIn profile | The program found the link next to that person's name. Or a search result names person and company: then it is marked as unverified, see [Google search](#google-search-optional) |
 
 Company websites mention many people with impressive titles who work elsewhere, such as
 customers and investors. A leader is therefore only accepted with one of these:
@@ -457,17 +479,20 @@ calculated.
 
 [output/output.json](output/output.json) is committed, so that the results can be
 reviewed without running a model. The command under [Run](#run) wrote it on 29 December
-2026 with the default settings and `qwen3.5:4b`, before the crawler could search and choose
-its steps by what is missing. It was not edited by hand.
+2026 with the default settings, `qwen3.5:4b` and a SerpApi key, so it includes the results of
+[Google searches](#google-search-optional). Without a key, fewer leaders are found. It was not
+edited by hand.
 
 What to look at for each company:
 
 - `evidence`: the page and the exact words behind every fact. To check one, open the
   `source_url` and search for the `quote`. Websites change, so a quotation can disappear
   after that date.
-- `status`: `not_found` means that the visited pages do not say it. Vapi's leadership is an
-  example: its leaders are named in blog posts, which were not visited. The
-  [evaluation](#evaluation) shows what else is missing.
+- `linkedin_url_source` and `linkedin_verification_status`: where a leader's LinkedIn profile
+  comes from. Postman's three are linked on its website. Supabase's four and the one of Vapi
+  come from search results and are not verified. Vapi's other five leaders have none.
+- `status`: every section was found here. That does not mean that it is complete: the
+  [evaluation](#evaluation) shows what is missing.
 - `confidence_score` and `confidence_basis`: the score and the measurements behind it,
   explained under [Confidence score](#confidence-score).
 
@@ -503,104 +528,109 @@ so this command leaves the committed one unchanged. The first two paths are the 
 ### Results for the sample output
 
 ```text
-SCORES                     correct  wrong  missed  precision  recall      F1
-All facts (micro average)       57      1      43      98.3%   57.0%   72.2%
-Mean of 3 companies                                    97.2%   56.4%   70.2%
-Mean of 6 fields                                       98.9%   59.0%   71.8%
+SCORES                     correct  wrong  missed  precision  recall     F1
+All facts (micro average)       71     10      29      87.7%   71.0%  78.5%
+Mean of 3 companies                                    88.0%   70.9%  78.5%
+Mean of 6 fields                                       83.3%   80.2%  77.0%
 
-postman.com                     26      0       8     100.0%   76.5%   86.7%
-supabase.com                    20      0      15     100.0%   57.1%   72.7%
-vapi.ai                         11      1      20      91.7%   35.5%   51.2%
+postman.com                     26      0       8     100.0%   76.5%  86.7%
+supabase.com                    24      6      11      80.0%   68.6%  73.8%
+vapi.ai                         21      4      10      84.0%   67.7%  75.0%
 
-company_overview                23      0      11     100.0%   67.6%   80.7%
-target_audience                 14      1      12      93.3%   53.8%   68.3%
-contact_email                    9      0       6     100.0%   60.0%   75.0%
-leader_name                      4      0       7     100.0%   36.4%   53.3%
-leader_title                     4      0       7     100.0%   36.4%   53.3%
-linkedin_profile                 3      0       0     100.0%  100.0%  100.0%
+company_overview                23      0      11     100.0%   67.6%  80.7%
+target_audience                 14      1      12      93.3%   53.8%  68.3%
+contact_email                    9      0       6     100.0%   60.0%  75.0%
+leader_name                     11      2       0      84.6%  100.0%  91.7%
+leader_title                    11      2       0      84.6%  100.0%  91.7%
+linkedin_profile                 3      5       0      37.5%  100.0%  54.5%
 
 FACTS FOUND       postman.com  supabase.com  vapi.ai
 company_overview      8 of 12      10 of 11  5 of 11
 target_audience        6 of 7       3 of 13   5 of 6
 contact_email          3 of 6        5 of 5   1 of 4
-leader_name            3 of 3        1 of 3   0 of 5
-leader_title           3 of 3        1 of 3   0 of 5
+leader_name            3 of 3        3 of 3   5 of 5
+leader_title           3 of 3        3 of 3   5 of 5
 linkedin_profile       3 of 3             -        -
 
 EVIDENCE                      postman.com       supabase.com            vapi.ai                all
-Facts with a citation   13 of 13 (100.0%)  10 of 10 (100.0%)    8 of 8 (100.0%)  31 of 31 (100.0%)
-Exact quotations        19 of 19 (100.0%)  11 of 11 (100.0%)  13 of 13 (100.0%)  43 of 43 (100.0%)
-Valid source addresses  19 of 19 (100.0%)  11 of 11 (100.0%)  13 of 13 (100.0%)  43 of 43 (100.0%)
-Unsupported facts          0 of 13 (0.0%)     0 of 10 (0.0%)      0 of 8 (0.0%)     0 of 31 (0.0%)
+Facts with a citation   13 of 13 (100.0%)  13 of 13 (100.0%)  14 of 14 (100.0%)  40 of 40 (100.0%)
+Exact quotations        19 of 19 (100.0%)   12 of 14 (85.7%)  19 of 19 (100.0%)   50 of 52 (96.2%)
+Valid source addresses  19 of 19 (100.0%)  14 of 14 (100.0%)  19 of 19 (100.0%)  52 of 52 (100.0%)
+Unsupported facts          0 of 13 (0.0%)    4 of 13 (30.8%)     1 of 14 (7.1%)    5 of 40 (12.5%)
 Claims rejected before                  2                  2                  3                  7
 
 CONFIDENCE    score  precision  recall     F1  score - F1
 postman.com    0.89     100.0%   76.5%  86.7%       +0.02
-supabase.com   0.88     100.0%   57.1%  72.7%       +0.15
-vapi.ai        0.73      91.7%   35.5%  51.2%       +0.22
+supabase.com   0.89      80.0%   68.6%  73.8%       +0.15
+vapi.ai        0.87      84.0%   67.7%  75.0%       +0.12
 ```
 
-- **Nearly everything ScoutAI reports matches the benchmark.** 57 of 58 statements do, and all
-  43 quotations are on the cited pages word for word. The one mistake is a repetition: Vapi
-  has both "Enterprises" and "Global enterprises".
-- **What it leaves out is the weak side.** 43 of the 100 facts are missing. Of these, 13 were
-  overlooked on pages that it visited, and 18 are only on pages that it did not visit. The
-  other 12 are named on visited pages, but mostly as labels in the site menu, which is
-  removed as navigation.
-- **Leaders and their titles are the weakest fields**, followed by the audience.
-- **Postman** has the best profile, with all founders, titles and LinkedIn profiles. Three of
-  its six addresses are on pages that were not visited.
-- **Supabase** has all addresses, but only 3 of 13 audience groups. The others have pages of
-  their own, which were not visited.
-- **Vapi** has none of its five leaders. As far as the checked pages show, they are only named
-  in blog posts, which were not visited. The same is true for the positions of
-  Supabase's CEO and CTO.
-- **The confidence score is higher than F1 for every company**, by 0.02 to 0.22. It says how
+- **Every leader of the benchmark is found**, with the right title: 11 of 11.
+- **71 of the 81 scored statements match the benchmark.** The other ten are:
+  - five LinkedIn profiles from search results. The benchmark has no profiles for these people,
+    and ScoutAI cannot open LinkedIn to check them.
+  - the names and titles of Kevin Brolly (Supabase) and Alex Tandy (Vapi). The companies' own
+    pages name both, but the benchmark does not.
+  - one repetition: Vapi has both "Enterprises" and "Global enterprises".
+- **What it leaves out is still the weak side.** 29 of the 100 facts are missing. Of these, 13
+  were overlooked on pages that it visited, 10 are named on another visited page, for example in
+  its menu, and 6 are only on pages that it did not visit. Supabase has only 3 of 13 audience
+  groups, and six of Postman's and Vapi's ten email addresses are missing.
+- **Five of the 40 facts count as unsupported.** These are the five leaders with a LinkedIn
+  profile from a search: nothing on the companies' pages proves such a profile. Their names and
+  titles do have evidence.
+- **Two of the 52 quotations count as not found, although the page shows them:** "Paul
+  Copplestone, CEO, Supabase" and "Ant Wilson, CTO, Supabase". They are on lines of their own in
+  Supabase's agenda, but the evaluation reads the page as "SupabaseAnt Wilson", and only accepts
+  whole words. The rule was not changed to improve the result.
+- **The confidence score is higher than F1 for every company**, by 0.02 to 0.15. It says how
   well a profile is supported, and cannot know what is missing.
 
-These are the scores of the committed sample output, which was made without a search. The
-crawler and the rules for leaders were improved later, with these three companies in mind.
+The crawler, the search and the rules for leaders were developed with these same three
+companies. The scores therefore do not show how well ScoutAI works for others.
 
 ### Results with Google search
 
-The sample output and its report do not contain any searches. To see what a search changes, the
-same three companies were enriched again on 29 December 2026, with real searches through
-SerpApi:
+The sample output was made with searches. These are the scores of the final sample and of four
+earlier runs of 29 December 2026. Each row is a run of its own, and only the first one is in the
+repository:
 
 | Run | Correct | Wrong | Missed | Precision | Recall | F1 | Leaders found |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sample output | 57 | 1 | 43 | 98.3% | 57.0% | 72.2% | 4 of 11 |
-| Current code without a search | 54 | 1 | 46 | 98.2% | 54.0% | 69.7% | 4 of 11 |
-| With searches, first run | 69 | 8 | 31 | 89.6% | 69.0% | 78.0% | 10 of 11 |
-| With searches, second run | 68 | 10 | 32 | 87.2% | 68.0% | 76.4% | 11 of 11 |
+| **Sample output**, with searches | 71 | 10 | 29 | 87.7% | 71.0% | 78.5% | 11 of 11 |
+| Earlier run 1 with searches | 69 | 8 | 31 | 89.6% | 69.0% | 78.0% | 10 of 11 |
+| Earlier run 2 with searches | 68 | 10 | 32 | 87.2% | 68.0% | 76.4% | 11 of 11 |
+| Earlier run without a search | 54 | 1 | 46 | 98.2% | 54.0% | 69.7% | 4 of 11 |
+| Previous sample output, older code without a search | 57 | 1 | 43 | 98.3% | 57.0% | 72.2% | 4 of 11 |
 
 | F1 | Postman | Supabase | Vapi |
 | --- | --- | --- | --- |
-| Sample output | 86.7% | 72.7% | 51.2% |
-| Current code without a search | 86.7% | 65.4% | 51.2% |
-| With searches, first run | 86.7% | 73.8% | 73.1% |
-| With searches, second run | 86.7% | 67.7% | 75.0% |
+| **Sample output**, with searches | 86.7% | 73.8% | 75.0% |
+| Earlier run 1 with searches | 86.7% | 73.8% | 73.1% |
+| Earlier run 2 with searches | 86.7% | 67.7% | 75.0% |
+| Earlier run without a search | 86.7% | 65.4% | 51.2% |
+| Previous sample output, older code without a search | 86.7% | 72.7% | 51.2% |
 
 Before relying on these numbers, keep in mind:
 
 - **They look better than they would for other companies.** The search was developed with these
   three. An earlier version of it lowered F1 to 64.2%, and the order in which pages are visited
-  was changed once more between the two runs above. Only the second run used the current code.
-- **The answers of the model vary.** The difference between the sample and the run without a
-  search is one shorter overview of Supabase. It appeared in the second run with searches as
-  well, so that Supabase scores less there than in the sample. Without what the searches
-  added, the two runs would have had 72.2% and 69.7%.
-- **Precision falls.** Five of the ten wrong statements in the second run are LinkedIn profiles
-  from search results. The benchmark has no profiles for these people, and ScoutAI cannot open
-  LinkedIn to check them. Four are the names and titles of two people whom the companies' own
-  pages name, but the benchmark does not. The last one is a repetition that the sample has, too.
-- **A title can be out of date.** One event page of Supabase calls someone "Head of Customer
-  Success", while the title of the LinkedIn result says "Head of Managed Postgres".
-- **It takes longer and uses up a quota.** Each run needed ten searches: five each for Supabase
-  and Vapi, and none for Postman, whose website names its leaders. The second run took six
-  minutes instead of four.
+  was changed once more after run 1. The sample was made with the rules of run 2; since then,
+  only the two fields about the origin of LinkedIn profiles were added.
+- **The answers of the model vary.** In run 2 and in the run without a search, the overview of
+  Supabase was different, which cost three facts. Nothing else separates the scores of the
+  sample from those of run 2.
+- **Searches only changed the leaders.** Overviews, audiences and addresses in the sample are
+  the same as in the previous one.
+- **Precision falls**, from 98.3% to 87.7%, for the reasons given above.
+- **A title can be out of date.** One event page of Supabase calls Kevin Brolly "Head of
+  Customer Success", while the title of the LinkedIn result says "Head of Managed Postgres".
+  `output.json` has the title from Supabase's page.
+- **It takes longer and uses up a quota.** The sample needed ten searches: five each for
+  Supabase and Vapi, and none for Postman, whose website names its leaders. It took eleven
+  minutes. Run 1 took about twelve (742 seconds), run 2 six, and the run without a search four.
 
-The output of these runs is not part of the repository. To repeat one, add a key and see
+The output of the earlier runs is not part of the repository. To make another one, add a key and see
 [Evaluating another run](#evaluating-another-run). Google's results change, and so will the
 scores.
 
@@ -665,7 +695,8 @@ the exact quotation, a status and notes on what was checked:
 The facts were collected in three steps:
 
 1. On 29 December 2026, 73 official pages were read in a browser, without any of ScoutAI's
-   extraction code. ScoutAI had visited 24 of them. The list is in `pages_checked`.
+   extraction code. The run of the previous sample output had visited 24 of them; that of
+   the current one visited 26. The list is in `pages_checked`.
 2. Claude, an AI model, selected the facts by the rules in `selection_rules`, and noted the
    page and the exact words for each.
 3. A program looked up each quotation on its page, and checks that it contains the fact. The
@@ -793,7 +824,9 @@ makes sure that it stays this way.
       {
         "name": "Jane Doe",
         "role": "CEO",
-        "linkedin_url": null,
+        "linkedin_url": "https://www.linkedin.com/in/janedoe",
+        "linkedin_url_source": "search_result",
+        "linkedin_verification_status": "externally_discovered_unverified",
         "evidence": [
           {
             "source_url": "https://acme.com/team",
@@ -832,7 +865,12 @@ makes sure that it stays this way.
   supported information came out. Usually the website does not publish it, but the LLM
   may also have overlooked it. `failed` means extraction did not work, and always
   includes an `error`.
-- **Facts carry their sources.** Evidence only cites pages that were loaded.
+- **Facts carry their sources.** Evidence only cites pages that were loaded. A leader's evidence
+  is about the name and job title, not about the LinkedIn profile.
+- **LinkedIn profiles say where they come from**, in `linkedin_url_source` and
+  `linkedin_verification_status`, see [Google search](#google-search-optional). Without a
+  profile, `linkedin_url` is `null` and both fields are left out. Files from before these
+  fields existed stay valid.
 - **`processing_status`** is `completed`, `partial` if a page or a section failed, or
   `failed` if every section failed.
 
@@ -858,6 +896,8 @@ makes sure that it stays this way.
 - **An old announcement looks like a new one.** "Jane Doe joined Acme as CFO" proves that she
   got the job, not that she still has it. The page's date is not checked. Searches make this
   more likely, because they also find old articles.
+- **LinkedIn profiles from a search are not verified.** They are only marked as such. The
+  strict comparison of names rules out similar names, but not a namesake at the same company.
 - **A search needs luck.** Which pages Google returns, and in which order, changes. Leaders
   on pages that the results do not describe as such are missed. On these pages the program
   only recognises usual titles, so a "Head of Databases" can be left out.

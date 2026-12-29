@@ -396,10 +396,10 @@ class _Validator:
             except NotConfirmed as exc:
                 reason = reason or exc  # The cited page's reason says the most.
                 continue
-            return TeamMember(
+            return TeamMember.with_profile(
+                self._profile_of(name, claim),
                 name=name,
                 role=statement.role,
-                linkedin_url=self._profile_of(name, claim),
                 evidence=[
                     Evidence(source_url=candidate.url, quote=text[:MAX_QUOTE_CHARS])
                     for text in statement.quotes
@@ -407,7 +407,7 @@ class _Validator:
             )
         raise reason or NotConfirmed("there are no pages")
 
-    def _profile_of(self, name: str, claim: LeaderClaim) -> str | None:
+    def _profile_of(self, name: str, claim: LeaderClaim) -> ProfileRecord | None:
         """Return the LinkedIn profile whose link stands next to the person's name.
 
         The LLM's choice is only compared with it, because a profile found somewhere
@@ -440,7 +440,7 @@ class _Validator:
             self._report.rejections.append(
                 Rejection("leadership", f"{name}: LinkedIn profile", "not linked to this person")
             )
-        return profile
+        return record
 
 
 def _line_with(mention: EmailMention, page: PageText | None) -> str:

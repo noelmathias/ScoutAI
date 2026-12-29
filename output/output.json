@@ -127,6 +127,8 @@
           "name": "Abhinav Asthana",
           "role": "CEO and co-founder",
           "linkedin_url": "https://www.linkedin.com/in/abhinavasthana",
+          "linkedin_url_source": "company_website",
+          "linkedin_verification_status": "website_linked",
           "evidence": [
             {
               "source_url": "https://www.postman.com/company/about-postman",
@@ -138,6 +140,8 @@
           "name": "Ankit Sobti",
           "role": "CTO/Co-Founder",
           "linkedin_url": "https://www.linkedin.com/in/ankit-sobti",
+          "linkedin_url_source": "company_website",
+          "linkedin_verification_status": "website_linked",
           "evidence": [
             {
               "source_url": "https://www.postman.com/company/press-media",
@@ -153,6 +157,8 @@
           "name": "Abhijit Kane",
           "role": "Product Architect/Co-Founder",
           "linkedin_url": "https://www.linkedin.com/in/abhijitkane",
+          "linkedin_url_source": "company_website",
+          "linkedin_verification_status": "website_linked",
           "evidence": [
             {
               "source_url": "https://www.postman.com/company/press-media",
@@ -305,20 +311,61 @@
         {
           "name": "Tracy Lane",
           "role": "General Counsel",
-          "linkedin_url": null,
+          "linkedin_url": "https://www.linkedin.com/in/tracy-lane-5baa7023",
+          "linkedin_url_source": "search_result",
+          "linkedin_verification_status": "externally_discovered_unverified",
           "evidence": [
             {
               "source_url": "https://supabase.com/contact-us",
               "quote": "In jurisdictions that require the designation of a Grievance Officer or similar compliance contact, Tracy Lane, General Counsel of Supabase, Inc., serves in that role."
             }
           ]
+        },
+        {
+          "name": "Paul Copplestone",
+          "role": "CEO",
+          "linkedin_url": "https://www.linkedin.com/in/paulcopplestone",
+          "linkedin_url_source": "search_result",
+          "linkedin_verification_status": "externally_discovered_unverified",
+          "evidence": [
+            {
+              "source_url": "https://select.supabase.com/agenda",
+              "quote": "Paul Copplestone, CEO, Supabase"
+            }
+          ]
+        },
+        {
+          "name": "Ant Wilson",
+          "role": "CTO",
+          "linkedin_url": "https://www.linkedin.com/in/ant-wilson-46179937",
+          "linkedin_url_source": "search_result",
+          "linkedin_verification_status": "externally_discovered_unverified",
+          "evidence": [
+            {
+              "source_url": "https://select.supabase.com/agenda",
+              "quote": "Ant Wilson, CTO, Supabase"
+            }
+          ]
+        },
+        {
+          "name": "Kevin Brolly",
+          "role": "Head of Customer Success",
+          "linkedin_url": "https://www.linkedin.com/in/kevin-brolly-92a0202a",
+          "linkedin_url_source": "search_result",
+          "linkedin_verification_status": "externally_discovered_unverified",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/events/scale-to-millions-goodtape-auth",
+              "quote": "Joined by Kevin Brolly, Head of Customer Success at Supabase, they’ll share insights into the challenges of rapid scaling and how their teams worked together to execute a seamless migration from Auth0."
+            }
+          ]
         }
       ]
     },
-    "confidence_score": 0.88,
+    "confidence_score": 0.89,
     "confidence_basis": {
       "evidence_coverage": 1.0,
-      "validation_pass_rate": 0.86,
+      "validation_pass_rate": 0.88,
       "field_coverage": 1.0,
       "source_coverage": 1.0,
       "crawl_coverage": 1.0,
@@ -333,8 +380,10 @@
         "https://supabase.com/pricing",
         "https://supabase.com/features",
         "https://supabase.com/customers",
+        "https://supabase.com/careers",
         "https://forms.supabase.com/enterprise",
-        "https://supabase.com/careers"
+        "https://select.supabase.com/agenda",
+        "https://supabase.com/events/scale-to-millions-goodtape-auth"
       ],
       "successful_pages": [
         "https://supabase.com/",
@@ -343,8 +392,10 @@
         "https://supabase.com/pricing",
         "https://supabase.com/features",
         "https://supabase.com/customers",
+        "https://supabase.com/careers",
         "https://forms.supabase.com/enterprise",
-        "https://supabase.com/careers"
+        "https://select.supabase.com/agenda",
+        "https://supabase.com/events/scale-to-millions-goodtape-auth"
       ]
     }
   },
@@ -456,14 +507,83 @@
       ]
     },
     "leadership": {
-      "status": "not_found",
-      "data": []
+      "status": "found",
+      "data": [
+        {
+          "name": "Jordan Dearsley",
+          "role": "Founder & CEO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/vapicon-2026",
+              "quote": "Jordan Dearsley Founder & CEO @ Vapi"
+            }
+          ]
+        },
+        {
+          "name": "Nikhil Gupta",
+          "role": "Founder & CTO",
+          "linkedin_url": "https://www.linkedin.com/in/nikhilro",
+          "linkedin_url_source": "search_result",
+          "linkedin_verification_status": "externally_discovered_unverified",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/vapicon-2026",
+              "quote": "Nikhil Gupta Founder & CTO @ Vapi"
+            }
+          ]
+        },
+        {
+          "name": "Alex Tandy",
+          "role": "Head of Product",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/vapicon-2026",
+              "quote": "Alex Tandy Head of Product @ Vapi"
+            }
+          ]
+        },
+        {
+          "name": "Jayson Noland",
+          "role": "CFO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+              "quote": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice"
+            }
+          ]
+        },
+        {
+          "name": "Jeff Liu",
+          "role": "SVP of Engineering",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+              "quote": "Meet Jeff Liu, Vapi’s New SVP of Engineering"
+            }
+          ]
+        },
+        {
+          "name": "Nathalie Criou",
+          "role": "VP of Product",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/blog/meet-nathalie-criou",
+              "quote": "A few months ago, Nathalie Criou joined Vapi as VP of Product."
+            }
+          ]
+        }
+      ]
     },
-    "confidence_score": 0.73,
+    "confidence_score": 0.87,
     "confidence_basis": {
       "evidence_coverage": 1.0,
-      "validation_pass_rate": 0.75,
-      "field_coverage": 0.88,
+      "validation_pass_rate": 0.83,
+      "field_coverage": 1.0,
       "source_coverage": 1.0,
       "crawl_coverage": 1.0,
       "candidate_coverage": 1.0
@@ -478,7 +598,10 @@
         "https://vapi.ai/customers",
         "https://vapi.ai/sales",
         "https://vapi.ai/careers",
-        "https://vapi.ai/customers/rest"
+        "https://vapi.ai/customers/rest",
+        "https://vapi.ai/vapicon-2026",
+        "https://vapi.ai/blog/jayson-noland-cfo",
+        "https://vapi.ai/blog/meet-nathalie-criou"
       ],
       "successful_pages": [
         "https://vapi.ai/",
@@ -488,7 +611,10 @@
         "https://vapi.ai/customers",
         "https://vapi.ai/sales",
         "https://vapi.ai/careers",
-        "https://vapi.ai/customers/rest"
+        "https://vapi.ai/customers/rest",
+        "https://vapi.ai/vapicon-2026",
+        "https://vapi.ai/blog/jayson-noland-cfo",
+        "https://vapi.ai/blog/meet-nathalie-criou"
       ]
     }
   }

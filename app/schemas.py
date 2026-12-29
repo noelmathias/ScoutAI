@@ -13,7 +13,7 @@ There are five top-level models, one per stage:
 
 import re
 from enum import StrEnum
-from typing import Annotated, Generic, Self, TypeVar
+from typing import Annotated, Any, Generic, Self, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -138,6 +138,19 @@ class ProfileOrigin(StrEnum):
 
     COMPANY_WEBSITE = "company_website"
     SEARCH_RESULT = "search_result"
+
+
+class ProfileVerification(StrEnum):
+    """What is known about a LinkedIn profile. None of them has been opened."""
+
+    WEBSITE_LINKED = "website_linked"
+    EXTERNALLY_DISCOVERED_UNVERIFIED = "externally_discovered_unverified"
+
+
+_VERIFICATION = {
+    ProfileOrigin.COMPANY_WEBSITE: ProfileVerification.WEBSITE_LINKED,
+    ProfileOrigin.SEARCH_RESULT: ProfileVerification.EXTERNALLY_DISCOVERED_UNVERIFIED,
+}
 
 
 class ProfileRecord(StrictModel):
@@ -442,12 +455,39 @@ class ContactPoint(StrictModel):
 
 
 class TeamMember(StrictModel):
-    """A leader or team member. ``None`` means the detail was not discoverable."""
+    """A leader or team member. ``None`` means the detail was not discoverable.
+
+    The evidence is about the name and the role. Where the profile comes from is said by
+    ``linkedin_url_source``. Files from before that field existed do not have it.
+    """
 
     name: Text
     role: Text | None = None
     linkedin_url: LinkedInProfileUrl | None = None
+    linkedin_url_source: ProfileOrigin | None = Field(**_unset)
+    linkedin_verification_status: ProfileVerification | None = Field(**_unset)
     evidence: EvidenceList
+
+    @model_validator(mode="after")
+    def _check_profile_source(self) -> Self:
+        source = self.linkedin_url_source
+        if source and not self.linkedin_url:
+            raise ValueError("linkedin_url_source needs a linkedin_url")
+        if self.linkedin_verification_status != (_VERIFICATION[source] if source else None):
+            raise ValueError("linkedin_verification_status does not fit linkedin_url_source")
+        return self
+
+    @classmethod
+    def with_profile(cls, record: ProfileRecord | None, **fields: Any) -> Self:
+        """Make a member whose profile, if there is one, says where it was found."""
+        if record is None:
+            return cls(**fields)
+        return cls(
+            **fields,
+            linkedin_url=record.linkedin_url,
+            linkedin_url_source=record.origin,
+            linkedin_verification_status=_VERIFICATION[record.origin],
+        )
 
 
 Fact = CompanyOverview | AudienceSegment | ContactPoint | TeamMember

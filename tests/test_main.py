@@ -361,6 +361,9 @@ def test_search_leads_to_a_leader_and_its_failure_harms_nobody_else(
     # Mia Wong is only named by a search result, so the claim is rejected.
     [leader] = acme.leadership.data
     assert (leader.name, leader.role, str(leader.linkedin_url)) == ("Jane Doe", "CEO", JANE)
+    [written] = read(output, "output.json")[0]["leadership"]["data"]
+    assert written["linkedin_url_source"] == "search_result"
+    assert written["linkedin_verification_status"] == "externally_discovered_unverified"
     assert str(leader.evidence[0].source_url) == "https://acme.com/blog/start"
     for profile in (broken, other):
         assert profile.leadership.data == []

@@ -34,18 +34,18 @@ from app.schemas import CompanyProfile
 
 COMPANIES = ["postman.com", "supabase.com", "vapi.ai"]
 # The profiles that the counts below are about, and the report as well.
-SAMPLE = "ae70e07876547c5a13f742bf35f85c38aef1b3249ad4e659ae2e6137452b794c"
+SAMPLE = "df2d04a0679355ccbccede2d45936eb89d5ac10deaec605f57ee0035cc08b259"
 # Correct, wrong and missed, counted by hand. Never copy them from a new report: if they
 # differ, either the rules of the scoring have changed, or they are broken.
-OVERALL = (57, 1, 43)
-BY_COMPANY = {"postman.com": (26, 0, 8), "supabase.com": (20, 0, 15), "vapi.ai": (11, 1, 20)}
+OVERALL = (71, 10, 29)
+BY_COMPANY = {"postman.com": (26, 0, 8), "supabase.com": (24, 6, 11), "vapi.ai": (21, 4, 10)}
 BY_FIELD = {
     FactCategory.OVERVIEW: (23, 0, 11),
     FactCategory.AUDIENCE: (14, 1, 12),
     FactCategory.EMAIL: (9, 0, 6),
-    FactCategory.LEADER: (4, 0, 7),
-    FactCategory.TITLE: (4, 0, 7),
-    FactCategory.LINKEDIN: (3, 0, 0),
+    FactCategory.LEADER: (11, 2, 0),
+    FactCategory.TITLE: (11, 2, 0),
+    FactCategory.LINKEDIN: (3, 5, 0),
 }
 MAX_QUOTATION = 250  # Characters. A longer one would be a part of a page, and not a proof.
 
@@ -97,7 +97,7 @@ def test_scores_are_those_counted_by_hand(
     assert counts(report.micro) == OVERALL
     assert {item.company: counts(item.scores) for item in report.companies} == BY_COMPANY
     assert {field: counts(scores) for field, scores in report.fields.items()} == BY_FIELD
-    assert (report.micro.precision, report.micro.recall, report.micro.f1) == (0.983, 0.57, 0.722)
+    assert (report.micro.precision, report.micro.recall, report.micro.f1) == (0.877, 0.71, 0.785)
 
 
 def test_every_verified_fact_is_proven_by_a_captured_page(

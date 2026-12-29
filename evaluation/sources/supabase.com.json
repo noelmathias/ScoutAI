@@ -2,9 +2,23 @@
  "company_domain": "supabase.com",
  "pages": [
   {
+   "url": "https://select.supabase.com/agenda",
+   "captured_on": "2026-12-29",
+   "looked_for": "b8f6fb9fd3f074a1",
+   "quotations": [],
+   "not_found": [
+    "Paul Copplestone, CEO, Supabase",
+    "Ant Wilson, CTO, Supabase"
+   ],
+   "mentions": [
+    "10:00 — 10:50KeynoteREPLAY ↗Paul Copplestone, CEO, SupabaseAnt Wilson, CTO, Supabase"
+   ],
+   "links": []
+  },
+  {
    "url": "https://supabase.com/",
    "captured_on": "2026-12-29",
-   "looked_for": "df0382b8277886dc",
+   "looked_for": "f5907c495aa1235e",
    "quotations": [
     {
      "text": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
@@ -67,7 +81,7 @@
   {
    "url": "https://supabase.com/careers",
    "captured_on": "2026-12-29",
-   "looked_for": "d1b60cd526652655",
+   "looked_for": "af18f2b87c2cdf1d",
    "quotations": [
     {
      "text": "Supabase is the Postgres development platform, built by developers for developers.",
@@ -94,7 +108,7 @@
   {
    "url": "https://supabase.com/company",
    "captured_on": "2026-12-29",
-   "looked_for": "484108d52572d0b1",
+   "looked_for": "ba3970572f54eacd",
    "quotations": [
     {
      "text": "Build using Supabase for any size project—from a new startup to even large growing companies",
@@ -123,7 +137,7 @@
   {
    "url": "https://supabase.com/contact-us",
    "captured_on": "2026-12-29",
-   "looked_for": "2f4406cc559e31d2",
+   "looked_for": "2ddf20878a625ce0",
    "quotations": [
     {
      "text": "legal@supabase.com\nFor general legal inquiries.",
@@ -147,6 +161,33 @@
     },
     {
      "text": "In jurisdictions that require the designation of a Grievance Officer or similar compliance contact, Tracy Lane, General Counsel of Supabase, Inc., serves in that role.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Developers",
+    "Beginners",
+    "Postgres Devs",
+    "AI Builders",
+    "Vibe Coders",
+    "Startups",
+    "Agencies",
+    "Enterprise",
+    "B2B SaaS",
+    "FinServ",
+    "Healthcare",
+    "Hackathon Contestants"
+   ],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/events/scale-to-millions-goodtape-auth",
+   "captured_on": "2026-12-29",
+   "looked_for": "a55095fea6339c77",
+   "quotations": [
+    {
+     "text": "Joined by Kevin Brolly, Head of Customer Success at Supabase, they’ll share insights into the challenges of rapid scaling and how their teams worked together to execute a seamless migration from Auth0.",
      "place": "text"
     }
    ],
