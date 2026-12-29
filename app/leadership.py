@@ -67,6 +67,13 @@ _OWN_PEOPLE = re.compile(
     r"|people|board of directors)( (at|of|behind) .{1,40})?",
     re.IGNORECASE,
 )
+_LEADING_ROLE = re.compile(
+    r"\b(?:(?:co-?)?founders?|c[a-z]o|ciso|chief|president|[se]?vp|head|director"
+    r"|general (?:counsel|manager)|managing partner|chair(?:man|woman|person)?)\b",
+    re.IGNORECASE,
+)
+_TOP_ROLE = re.compile(r"founder|\bchief\b|\bc[a-z]o\b|^president\b", re.IGNORECASE)
+_ASSISTS = re.compile(r"\b(?:assistant|associate|(?:to|for) the)\b", re.IGNORECASE)
 _NAME_PARTICLES = frozenset("van von de der den del di da dos la le bin ibn al el y e".split())
 
 
@@ -93,6 +100,16 @@ def is_person_name(name: str) -> bool:
     return all(
         not word[0].islower() or word.lower().strip(".") in _NAME_PARTICLES for word in words
     )
+
+
+def is_leading_role(role: str) -> bool:
+    """Tell the title of a founder, an executive or a head of something from other jobs."""
+    return bool(_LEADING_ROLE.search(role)) and not _ASSISTS.search(role)
+
+
+def is_top_role(role: str) -> bool:
+    """Recognise founders and chief officers among the leaders."""
+    return bool(_TOP_ROLE.search(role)) and is_leading_role(role)
 
 
 def find_statement(name: str, role: str, page: PageText, brand: str) -> Statement:
@@ -202,7 +219,7 @@ def _state_company(text: str, span: tuple[int, int], brand: str) -> list[str]:
     )
     named = re.match(rf"{more_title}{link}({brand})(?!['’]|{outsider})", after, re.IGNORECASE)
     for match in (owned, named):
-        if match and _is_name_like(match[1]):
+        if match and is_name_like(match[1]):
             return [text]
 
     elsewhere = re.match(r"\s*(?:,|@|\bat\b|\bof\b)\s*([A-Z][\w-]+)", after)
@@ -247,11 +264,11 @@ def _biography_sentence(name: str, index: int, page: PageText, brand: str) -> st
             break  # Here begins the text about someone or something else.
         for sentence in sentences(block.text):
             match = works_here.search(sentence)
-            if match and about_them.search(sentence) and _is_name_like(match[match.lastindex or 0]):
+            if match and about_them.search(sentence) and is_name_like(match[match.lastindex or 0]):
                 return sentence
     return None
 
 
-def _is_name_like(brand_text: str) -> bool:
+def is_name_like(brand_text: str) -> bool:
     """Tell "Linear" the company from "linear" the word."""
     return any(character.isupper() or character.isdigit() for character in brand_text)

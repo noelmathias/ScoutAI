@@ -548,6 +548,23 @@ def test_page_full_of_keywords_does_not_crowd_out_the_homepage() -> None:
     assert home.stats.estimated_tokens > 300 < pricing.stats.estimated_tokens
 
 
+def test_pages_found_by_a_search_leave_the_others_as_they_are() -> None:
+    website = [crawled(html(article(INTRO, FILLER * 9)), relevance=30), long_page(f"{HOME}b", 20)]
+    contact = f'{INTRO}</p><p>Write to <a href="mailto:events@acme.com">us</a>'
+    text = f"Jane Doe, CEO of Acme, opens the conference. {FILLER * 20}"
+    found = crawled(html(article(contact, text)), f"{HOME}event", relevance=80)
+    found = found.model_copy(update={"found_by_search": True})
+    limits = {"max_page_tokens": 500, "max_company_tokens": 1000}
+
+    alone, both = prepare(*website, **limits), prepare(found, *website, **limits)
+
+    assert both.pages[:-1] == alone.pages
+    assert both.emails == alone.emails == []
+    assert both.pages[-1].found_by_search and "Jane Doe, CEO of Acme" in both.pages[-1].text
+    assert both.pages[-1].emails[0].email == "events@acme.com"
+    assert "found_by_search" not in alone.model_dump_json()
+
+
 def test_headings_shared_by_passages_are_paid_for_once() -> None:
     topics = "".join(f"<h3>Topic {n}</h3><p>Detail {n}. {FILLER}</p>" for n in range(60))
     title = "Everything there is to know about scheduling appointments in small clinics"

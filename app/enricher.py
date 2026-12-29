@@ -332,6 +332,7 @@ def _minimal_metrics(
         content=None,
         llm=LlmMetrics.of(usages),
         claims=ClaimMetrics.of(ValidationReport(NO_FACTS)),
+        navigation=document.navigation,
     )
 
 
@@ -346,6 +347,7 @@ def _build_metrics(work: _Extraction) -> CompanyMetrics:
         candidates=(
             CandidateMetrics.of(work.prompt.candidates, work.report.facts) if work.prompt else None
         ),
+        navigation=work.document.navigation,
     )
 
 

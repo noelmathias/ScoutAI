@@ -14,12 +14,16 @@ from pydantic import Field, HttpUrl
 from app.candidates import Candidates
 from app.llm import LlmUsage
 from app.prompt import ContentSelection
-from app.schemas import ExtractedFacts, Score, StrictModel
+from app.schemas import ExtractedFacts, NavigationLog, Score, StrictModel
 from app.validator import ValidationReport
 
 COST_NOTE = (
     "The model runs locally, so nothing is paid to an API provider. Running it is not free: "
     "its electricity and hardware costs are not calculated."
+)
+SEARCH_COST_NOTE = (
+    "The model runs locally; its electricity and hardware costs are not calculated. The Google "
+    "searches went through SerpApi. What they cost depends on the plan, so it is not known here."
 )
 
 
@@ -129,6 +133,9 @@ class CompanyMetrics(StrictModel):
     candidates: CandidateMetrics | None = Field(
         default=None, description="Null if nothing was sent."
     )
+    navigation: NavigationLog | None = Field(
+        default=None, description="What the crawler did, and why. Null if it is not known."
+    )
 
 
 class RunTotals(StrictModel):
@@ -139,13 +146,14 @@ class RunTotals(StrictModel):
     claims_supported: int
     claims_rejected: int
     evidence_verification_rate: Score | None
+    searches: int = Field(description="Google searches, including failed ones.")
     llm: LlmMetrics
 
 
 class RunMetrics(StrictModel):
     llm_model: str
     wall_seconds: float = Field(description="The whole run, including crawling.")
-    external_api_cost_usd: float
+    external_api_cost_usd: float | None = Field(description="Null if it is not known.")
     cost_note: str
     totals: RunTotals
     companies: list[CompanyMetrics]
@@ -162,11 +170,12 @@ def summarise_run(
     claims = [company.claims for company in companies]
     total = sum(item.claims for item in claims)
     succeeded = sum(company.extraction_succeeded for company in companies)
+    searches = sum(company.navigation.searches for company in companies if company.navigation)
     return RunMetrics(
         llm_model=llm_model,
         wall_seconds=round(wall_seconds, 1),
-        external_api_cost_usd=0.0,
-        cost_note=COST_NOTE,
+        external_api_cost_usd=None if searches else 0.0,
+        cost_note=SEARCH_COST_NOTE if searches else COST_NOTE,
         totals=RunTotals(
             companies=len(companies),
             extractions_succeeded=succeeded,
@@ -175,6 +184,7 @@ def summarise_run(
             claims_supported=sum(item.supported for item in claims),
             claims_rejected=sum(item.rejected for item in claims),
             evidence_verification_rate=_rate(sum(c.quotations_verified for c in claims), total),
+            searches=searches,
             llm=sum((company.llm for company in companies), LlmMetrics()),
         ),
         companies=list(companies),

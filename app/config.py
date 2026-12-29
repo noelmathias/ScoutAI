@@ -99,12 +99,28 @@ class Settings(BaseSettings):
         description="Minimum time between page loads on one domain.",
     )
 
+    max_navigation_steps: int = Field(
+        default=60,
+        ge=1,
+        le=200,
+        description="Decisions of the planner per company: a search, or pages loaded together.",
+    )
+    max_navigation_seconds: int = Field(
+        default=300,
+        ge=10,
+        le=3_600,
+        description="No new step begins after this time. One that has begun is finished.",
+    )
+
     serpapi_api_key: SecretStr | None = Field(
         default=None,
         description="Turns on Google searches through SerpApi. Without it, only the "
         "companies' websites are used.",
     )
     max_searches_per_company: int = Field(default=5, ge=0, le=20)
+    max_search_pages_per_company: int = Field(
+        default=3, ge=0, le=20, description="Pages found by a search, besides those above."
+    )
     search_timeout_seconds: int = Field(
         default=20, ge=1, le=120, description="Limit for one attempt at a search."
     )

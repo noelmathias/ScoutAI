@@ -46,7 +46,7 @@ from app.schemas import (
     SentenceClaim,
     TeamMember,
 )
-from app.urls import brand_name, brand_pattern, site_domain
+from app.urls import brand_pattern, is_company_address, site_domain
 
 MIN_QUOTE_WORDS = 3
 MIN_MOVED_QUOTE_WORDS = 5  # Shorter ones may be on another page by coincidence.
@@ -343,19 +343,11 @@ class _Validator:
         email = claim.email.strip().lower()
         if email not in {mention.email for mention in self._document.emails}:
             raise NotConfirmed("the address was not found on any page")
-        if not self._is_own_address(email):
+        if not is_company_address(email, self._domain):
             raise NotConfirmed("the address belongs to another organisation")
         if email not in {found.strip(".-").lower() for found in EMAIL.findall(quote)}:
             raise NotConfirmed("the quotation does not contain the address")
         return ContactPoint(email=email, evidence=[Evidence(source_url=page.url, quote=quote)])
-
-    def _is_own_address(self, email: str) -> bool:
-        """Accept the site's own domain, and domains with the company's name."""
-        host = email.rpartition("@")[2]
-        ours, theirs = brand_name(self._domain), brand_name(host)
-        # A longer name, such as acmehq.com. Short names are part of many others.
-        is_variant = len(ours) >= 4 and (theirs.startswith(ours) or theirs.endswith(ours))
-        return host.endswith(f".{self._domain}") or ours == theirs or is_variant
 
     def _complete(self, contacts: list[ContactPoint]) -> list[ContactPoint]:
         """Add the company's addresses that the LLM left out.
@@ -375,7 +367,7 @@ class _Validator:
                 ],
             )
             for mention in self._document.emails
-            if mention.email not in known and self._is_own_address(mention.email)
+            if mention.email not in known and is_company_address(mention.email, self._domain)
         ]
         self._report.added_by_program = len(missing)
         return contacts + missing

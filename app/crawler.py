@@ -1,16 +1,17 @@
-"""Crawling: deciding which pages of a company's site to visit, and visiting them.
+"""Crawling: an agent that collects the pages a company's profile can be made from.
 
-A crawl loads the homepage, ranks the links it finds, then repeatedly visits the
-most relevant ones until the page limit is reached or nothing useful is left.
+A crawl loads the homepage and then repeats three things: measure what is still missing,
+let the planner choose the next pages or a Google search, and do that. It ends when
+nothing is missing, nothing promising is left, or a budget is used up.
 Problems with individual pages are recorded in the result, never raised.
 """
 
 import asyncio
 import logging
 import re
-from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol, TypeVar
 
 import httpx
@@ -25,23 +26,32 @@ from app.browser import (
     RenderedPage,
 )
 from app.config import Settings
+from app.content_extractor import prepare_page
+from app.gaps import Findings
+from app.leads import possible_leaders
+from app.navigation import Frontier, NavigationState, Planner, Search, Stop, Visit
 from app.robots import RobotsPolicy
 from app.schemas import (
+    AgentTool,
     CompanyDocument,
     ContentStats,
     CrawlMetadata,
     CrawlResult,
+    InformationNeed,
+    NavigationAction,
     PageOutcome,
     PageResult,
     ProcessingStatus,
+    SearchResult,
+    StopReason,
 )
+from app.search import SearchError, SearchProvider, normalize_results, open_search
 from app.urls import (
-    Relevance,
+    brand_pattern,
     homepage_url,
     is_in_scope,
     normalize_url,
     page_key,
-    score_link,
     site_domain,
 )
 from app.utils import log_fields, retry_while
@@ -55,7 +65,6 @@ HOMEPAGE_RELEVANCE = 100
 
 ROBOTS_TIMEOUT_SECONDS = 10.0
 MAX_ROBOTS_DELAY_SECONDS = 30.0  # Hosts asking for more only get their homepage loaded.
-REPEAT_CATEGORY_PENALTY = 15  # Per page already chosen from the category, for variety.
 
 # --- Judging a loaded page ---------------------------------------------------
 
@@ -118,61 +127,6 @@ def _is_transient(visit: "_Visit") -> bool:
             return False
 
 
-# --- Choosing pages ----------------------------------------------------------
-
-
-class Frontier:
-    """Links waiting to be visited. Each page is handed out at most once."""
-
-    def __init__(self, domain: str) -> None:
-        self._domain = domain
-        self._waiting: dict[str, tuple[str, Relevance]] = {}
-        self._done: set[str] = set()
-        self._chosen: Counter[str] = Counter()
-        self._scores: dict[str, int] = {}
-
-    def add(self, links: Iterable[Link]) -> None:
-        """Queue the relevant in-scope links that are new."""
-        for link in links:
-            url = normalize_url(link.url)
-            if url is None or not is_in_scope(url, self._domain):
-                continue
-            key = page_key(url)
-            relevance = score_link(url, link.text, self._domain)
-            if key in self._done or relevance is None:
-                continue
-            known = self._waiting.get(key)
-            if known is None or relevance.score > known[1].score:
-                self._waiting[key] = (url, relevance)
-
-    def mark_done(self, url: str) -> None:
-        """Never hand out this page (again)."""
-        key = page_key(url)
-        self._done.add(key)
-        self._waiting.pop(key, None)
-
-    def pop(self) -> str | None:
-        """Return the best remaining URL, or ``None`` if nothing useful is left."""
-
-        def rank(item: tuple[str, Relevance]) -> tuple[int, int, str]:
-            url, relevance = item
-            penalty = REPEAT_CATEGORY_PENALTY * self._chosen[relevance.category]
-            return penalty - relevance.score, len(url), url  # Lowest is best.
-
-        best = min(self._waiting.values(), key=rank, default=None)
-        if best is None or rank(best)[0] >= 0:
-            return None
-        url, relevance = best
-        self.mark_done(url)
-        self._chosen[relevance.category] += 1
-        self._scores[url] = relevance.score
-        return url
-
-    def score_of(self, url: str) -> int:
-        """Return the relevance score of a URL that was handed out, or 0."""
-        return self._scores.get(url, 0)
-
-
 # --- Crawling ----------------------------------------------------------------
 
 
@@ -189,7 +143,13 @@ class _Visit:
 
 
 class DomainCrawler:
-    """Crawls one company's site. Create a new instance for each crawl."""
+    """Crawls one company's site. Create a new instance for each crawl.
+
+    This is the agent: it has five tools, a state and a planner (``app.navigation``). The
+    planner chooses between ``visit_page`` and ``search_google``. After every visit come
+    ``discover_links`` and ``inspect_page``, and after every step ``evaluate_gaps``, which
+    tells the planner what is still missing.
+    """
 
     def __init__(
         self,
@@ -198,6 +158,7 @@ class DomainCrawler:
         http: httpx.AsyncClient,
         settings: Settings,
         sleep: Sleep = asyncio.sleep,
+        search: SearchProvider | None = None,
     ) -> None:
         self._homepage = homepage
         self._domain = site_domain(homepage)
@@ -205,22 +166,33 @@ class DomainCrawler:
         self._settings = settings
         self._sleep = sleep
         self._robots = RobotsPolicy(http, BOT_NAME, settings.max_page_attempts, sleep)
-        self._frontier = Frontier(self._domain)
-        self._pages: dict[str, PageResult] = {}
+        self._search = search
+        self._planner = Planner(settings)
+        self._state = NavigationState(
+            domain=self._domain,
+            frontier=Frontier(self._domain),
+            findings=Findings(self._domain),
+            can_search=search is not None,
+        )
         self._turn = asyncio.Lock()
         self._last_load = float("-inf")
 
     async def run(self) -> CrawlResult:
         """Crawl the site and return every page tried, homepage first."""
         logger.info(log_fields("crawl_started", domain=self._domain))
-        self._frontier.mark_done(self._homepage)
+        self._state.frontier.mark_done(self._homepage)
         if refusal := await self._homepage_refusal():
-            self._record(_Visit(refusal))
+            self._record(refusal)
+            stopped = StopReason.HOMEPAGE_UNAVAILABLE
         else:
-            self._record(await self._visit(self._homepage))
-            await self._visit_best_links()
+            stopped = await self._navigate()
 
-        result = CrawlResult(website_url=self._homepage, pages=list(self._pages.values()))
+        navigation = self._state.log(stopped)
+        result = CrawlResult(
+            website_url=self._homepage,
+            pages=list(self._state.pages.values()),
+            navigation=navigation,
+        )
         metadata = result.metadata()
         logger.info(
             log_fields(
@@ -229,9 +201,132 @@ class DomainCrawler:
                 status=metadata.processing_status,
                 visited=len(metadata.pages_visited),
                 successful=len(metadata.successful_pages),
+                searches=navigation.searches,
+                stopped=stopped,
+                missing=",".join(navigation.missing) or None,
             )
         )
         return result
+
+    # --- Navigation ----------------------------------------------------------
+
+    async def _navigate(self) -> StopReason:
+        """Take one step after another, until the planner says stop."""
+        started = monotonic()
+        await self._visit_step([self._homepage], "every crawl starts at the homepage")
+        if not any(p.outcome is PageOutcome.SUCCESS for p in self._state.pages.values()):
+            return StopReason.HOMEPAGE_UNAVAILABLE
+        try:
+            while True:
+                match self._planner.next_step(self._state, monotonic() - started):
+                    case Stop(reason):
+                        return reason
+                    case Search(query, reason):
+                        await self._search_step(query, reason)
+                    case Visit(reason=reason, found=found) as visit:
+                        # Empty if robots.txt forbids all that was waiting.
+                        if urls := await self._next_batch(visit):
+                            self._state.found_pages_requested += len(urls) if found else 0
+                            await self._visit_step(urls, reason)
+        except Exception as exc:  # The pages loaded so far are still useful.
+            _log_crash("navigation_crashed", self._homepage, exc)
+            return StopReason.ERROR
+
+    async def _visit_step(self, urls: Sequence[str], reason: str) -> None:
+        state = self._state
+        state.steps += 1
+        state.pages_requested += len(urls)
+        done = []
+        visits = await asyncio.gather(*map(self.visit_page, urls))
+        for url, visit in zip(urls, visits, strict=True):
+            new_links, found = 0, []
+            if self._record(visit.result):
+                new_links = self.discover_links(visit)
+                found = await self.inspect_page(visit.result)
+            done.append((url, visit.result.outcome.value, new_links, found))
+        missing = self.evaluate_gaps()
+        state.actions += [
+            NavigationAction(
+                step=state.steps,
+                tool=AgentTool.VISIT_PAGE,
+                target=url,
+                reason=reason,
+                outcome=outcome,
+                new_links=new_links,
+                found=found,
+                missing=missing,
+            )
+            for url, outcome, new_links, found in done
+        ]
+
+    async def _search_step(self, query: str, reason: str) -> None:
+        state = self._state
+        state.steps += 1
+        state.queries.add(query)
+        results, outcome = await self.search_google(query)
+        state.search_results += results
+        new_links = state.frontier.add_results(results)
+        names = possible_leaders(results, brand_pattern(self._domain))
+        state.actions.append(
+            NavigationAction(
+                step=state.steps,
+                tool=AgentTool.SEARCH_GOOGLE,
+                target=query,
+                reason=reason,
+                outcome=outcome,
+                new_links=new_links,
+                found=[f"possible leader: {name}" for name in names],
+                missing=self.evaluate_gaps(),
+            )
+        )
+
+    # --- Tools ---------------------------------------------------------------
+
+    def discover_links(self, visit: _Visit) -> int:
+        """Queue the promising links of a page, and return how many are new."""
+        return self._state.frontier.add(visit.links)
+
+    async def inspect_page(self, result: PageResult) -> list[str]:
+        """Look for what a profile needs, and return what is new. Never raises."""
+        if result.outcome is not PageOutcome.SUCCESS:
+            return []
+
+        def inspect() -> list[str]:
+            return self._state.findings.add(prepare_page(result, self._settings))
+
+        try:
+            return await asyncio.to_thread(inspect)
+        except Exception as exc:  # The page can still be useful to the LLM.
+            _log_crash("inspection_crashed", str(result.url), exc)
+            return []
+
+    async def search_google(self, query: str) -> tuple[list[SearchResult], str]:
+        """Search, and return the results with a description of the outcome. Never raises.
+
+        After a failure, this company's crawl goes on without searching. The service has
+        already been tried several times by then.
+        """
+        try:
+            if self._search is None:
+                raise SearchError("Searching is turned off")
+            results = normalize_results(await self._search.search(query), query, self._domain)
+        except SearchError as exc:
+            problem = str(exc)
+        except Exception as exc:  # No trace: the request that failed contains the API key.
+            problem = f"Unexpected problem: {type(exc).__name__}"
+        else:
+            logger.info(log_fields("searched", domain=self._domain, results=len(results)))
+            return results, f"{len(results)} results"
+        self._state.can_search = False
+        logger.warning(log_fields("search_failed", domain=self._domain, error=problem))
+        return [], problem
+
+    def evaluate_gaps(self) -> list[InformationNeed]:
+        """Update and return what is still missing."""
+        self._state.missing = self._state.findings.missing(self._state.search_results)
+        return self._state.missing
+
+    # --- Pages ---------------------------------------------------------------
 
     async def _homepage_refusal(self) -> PageResult | None:
         """Return a result explaining why the site may not be crawled, if so."""
@@ -244,19 +339,14 @@ class DomainCrawler:
             return None
         return PageResult(url=self._homepage, outcome=outcome, error=error, attempts=0)
 
-    async def _visit_best_links(self) -> None:
-        budget = self._settings.max_pages_per_domain - 1
-        while budget > 0:
-            batch = await self._next_batch(min(budget, self._settings.max_concurrent_pages))
-            if not batch:
-                break
-            budget -= len(batch)
-            for visit in await asyncio.gather(*map(self._visit, batch)):
-                self._record(visit)
-
-    async def _next_batch(self, size: int) -> list[str]:
+    async def _next_batch(self, visit: Visit) -> list[str]:
         batch: list[str] = []
-        while len(batch) < size and (url := self._frontier.pop()):
+        state, frontier = self._state, self._state.frontier
+        while len(batch) < visit.size and (
+            url := frontier.pop_found(state.findings.leaders)
+            if visit.found
+            else frontier.pop(state.missing, visit.indexes)
+        ):
             if not await self._robots.is_allowed(url):
                 logger.info(log_fields("page_skipped", url=url, reason="robots.txt"))
             elif await self._robots.crawl_delay(url) > MAX_ROBOTS_DELAY_SECONDS:
@@ -265,20 +355,20 @@ class DomainCrawler:
                 batch.append(url)
         return batch
 
-    def _record(self, visit: _Visit) -> None:
-        """Store a result and queue its links, unless the page is already known."""
-        url = str(visit.result.url)
+    def _record(self, result: PageResult) -> bool:
+        """Store a result, and tell whether it is a page that was not known yet."""
+        pages, url = self._state.pages, str(result.url)
         key = page_key(url)
-        known = self._pages.get(key)
-        succeeded = visit.result.outcome is PageOutcome.SUCCESS
+        known = pages.get(key)
+        succeeded = result.outcome is PageOutcome.SUCCESS
         if known and (known.outcome is PageOutcome.SUCCESS or not succeeded):
             logger.info(log_fields("page_dropped", url=url, reason="redirect to a known page"))
-            return
-        self._pages[key] = visit.result
-        self._frontier.mark_done(url)
-        self._frontier.add(visit.links)
+            return False
+        pages[key] = result
+        self._state.frontier.mark_done(url)
+        return True
 
-    async def _visit(self, url: str) -> _Visit:
+    async def visit_page(self, url: str) -> _Visit:
         """Load a page, retrying transient failures. Never raises for page problems."""
         attempts = 0
 
@@ -306,6 +396,13 @@ class DomainCrawler:
         try:
             page = await self._browser.load(url)
             outcome, error = judge_page(page, self._domain)
+            target = normalize_url(page.url) or url
+            if (
+                outcome is PageOutcome.SUCCESS
+                and target != url
+                and not await self._robots.is_allowed(target)
+            ):
+                outcome, error = PageOutcome.DISALLOWED, "Redirected to where robots.txt forbids"
         except PageTimeoutError as exc:
             page, outcome, error = None, PageOutcome.TIMEOUT, str(exc)
         except PageLoadError as exc:
@@ -316,8 +413,9 @@ class DomainCrawler:
 
         status_code = page.status_code if page else None
         relevance = (
-            HOMEPAGE_RELEVANCE if url == self._homepage else self._frontier.score_of(url)
+            HOMEPAGE_RELEVANCE if url == self._homepage else self._state.frontier.score_of(url)
         )
+        found_by_search = self._state.frontier.is_from_search(url)
         if page is None or outcome is not PageOutcome.SUCCESS:
             error = (error or "Unknown problem")[:500]
             return _Visit(
@@ -328,6 +426,7 @@ class DomainCrawler:
                     error=error,
                     attempts=attempts,
                     relevance=relevance,
+                    found_by_search=found_by_search,
                 )
             )
         result = PageResult(
@@ -338,6 +437,7 @@ class DomainCrawler:
             relevance=relevance,
             title=page.title,
             html=page.html,
+            found_by_search=found_by_search,
         )
         return _Visit(result, page.links)
 
@@ -391,12 +491,16 @@ async def crawl_and_process(
             follow_redirects=True,
             timeout=ROBOTS_TIMEOUT_SECONDS,
         ) as http,
+        open_search(settings) as search,
     ):
 
         async def crawl(homepage: str) -> T:
             async with limit:
                 try:
-                    result = await DomainCrawler(homepage, browser, http, settings).run()
+                    crawler = DomainCrawler(
+                        homepage, browser, http, settings, asyncio.sleep, search
+                    )
+                    result = await crawler.run()
                 except Exception as exc:  # One company must never end the others' crawls.
                     _log_crash("crawl_crashed", homepage, exc)
                     failure = PageResult(
@@ -432,6 +536,7 @@ def failed_document(crawl: CrawlResult) -> CompanyDocument:
         emails=[],
         linkedin_profiles=[],
         stats=ContentStats(html_chars=0, cleaned_chars=0, text_chars=0, estimated_tokens=0),
+        navigation=crawl.navigation,
     )
 
 

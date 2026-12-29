@@ -8,8 +8,10 @@ from app.schemas import (
     CrawlMetadata,
     EmailMention,
     ExtractedClaims,
+    NavigationLog,
     PageDocument,
     ProfileMention,
+    SearchResult,
 )
 
 HOME = "https://acme.com/"
@@ -59,7 +61,7 @@ def make_company(
             successful_pages=loaded,
         ),
         pages=list(pages),
-        emails=[mention for page in pages for mention in page.emails],
+        emails=[m for page in pages if not page.found_by_search for m in page.emails],
         linkedin_profiles=[mention for page in pages for mention in page.linkedin_profiles],
         stats=ContentStats(
             html_chars=0,
@@ -67,6 +69,31 @@ def make_company(
             text_chars=0,
             estimated_tokens=sum(page.stats.estimated_tokens for page in pages),
         ),
+    )
+
+
+def make_navigation(*titles_and_urls: tuple[str, str], searches: int = 1) -> NavigationLog:
+    """Return the log of a crawl whose searches had these LinkedIn results."""
+    action = {
+        "step": 1,
+        "tool": "search_google",
+        "target": "q",
+        "reason": "r",
+        "outcome": "results",
+        "new_links": 0,
+        "found": [],
+        "missing": [],
+    }
+    return NavigationLog(
+        stop_reason="nothing_left",
+        missing=[],
+        actions=[action] * searches,
+        search_results=[
+            SearchResult(
+                title=title, url=url, snippet="", source_type="linkedin_profile", query="q"
+            )
+            for title, url in titles_and_urls
+        ],
     )
 
 

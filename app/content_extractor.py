@@ -465,10 +465,12 @@ def _find_loss(primary: Sequence[Block], fallback: Sequence[Block]) -> str | Non
 def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
     """Turn a finished crawl into compact documents, most relevant page first.
 
-    The result holds no HTML, so the crawl can be discarded afterwards.
+    The result holds no HTML, so the crawl can be discarded afterwards. Pages that only a
+    search has found come last and have limits of their own, so that they do not change what
+    is kept of the others.
     """
     loaded = [page for page in crawl.pages if page.outcome is PageOutcome.SUCCESS]
-    loaded.sort(key=lambda page: -page.relevance)
+    loaded.sort(key=lambda page: (page.found_by_search, -page.relevance))
     contents = [read_page(page, settings.max_html_chars) for page in loaded]
 
     repeated = _remove_repeated_blocks(contents)
@@ -477,13 +479,17 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
         for index, content in enumerate(contents)
         for passage in split_into_passages(index, content.blocks)
     ]
-    chosen = choose_passages(
-        passages,
-        relevance=[content.page.relevance for content in contents],
-        header_tokens=[_header_tokens(content) for content in contents],
-        page_limit=settings.max_page_tokens,
-        total_limit=settings.max_company_tokens,
-    )
+    chosen = [
+        passage
+        for is_found in (False, True)
+        for passage in choose_passages(
+            [p for p in passages if contents[p.page].page.found_by_search is is_found],
+            relevance=[content.page.relevance for content in contents],
+            header_tokens=[_header_tokens(content) for content in contents],
+            page_limit=settings.max_page_tokens,
+            total_limit=settings.max_company_tokens,
+        )
+    ]
     chosen_set = set(chosen)
 
     pages = []
@@ -495,11 +501,15 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
         website_url=crawl.website_url,
         crawl_metadata=crawl.metadata(),
         pages=pages,
-        emails=_first_of_each((m for page in pages for m in page.emails), lambda m: m.email),
+        emails=_first_of_each(
+            (m for page in pages if not page.found_by_search for m in page.emails),
+            lambda m: m.email,
+        ),
         linkedin_profiles=_first_of_each(
             (m for page in pages for m in page.linkedin_profiles), lambda m: m.url
         ),
         stats=_total_stats(pages),
+        navigation=crawl.navigation,
     )
     logger.info(
         log_fields(
@@ -514,6 +524,23 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
         )
     )
     return document
+
+
+def prepare_page(page: PageResult, settings: Settings) -> PageDocument:
+    """Return the text of one loaded page, for a look at it while the crawl goes on.
+
+    ``prepare_company`` prepares it again, together with the company's other pages.
+    """
+    content = read_page(page, settings.max_html_chars)
+    passages = split_into_passages(0, content.blocks)
+    chosen = choose_passages(
+        passages,
+        relevance=[page.relevance],
+        header_tokens=[_header_tokens(content)],
+        page_limit=settings.max_page_tokens,
+        total_limit=settings.max_page_tokens,
+    )
+    return _build_document(content, chosen, [], 0.0)
 
 
 def _remove_repeated_blocks(contents: Sequence[_PageContent]) -> list[float]:
@@ -597,6 +624,7 @@ def _build_document(
             estimated_tokens=_header_tokens(content) + estimate_tokens(text) if text else 0,
         ),
         warnings=notes,
+        found_by_search=content.page.found_by_search,
     )
 
 

@@ -5,12 +5,16 @@ import re
 import pytest
 
 from app.urls import (
+    Relevance,
     brand_name,
     brand_pattern,
     homepage_url,
+    is_company_address,
+    is_excluded,
     is_in_scope,
     normalize_url,
     page_key,
+    score_hint,
     score_link,
     site_domain,
 )
@@ -249,3 +253,70 @@ def test_brand_pattern_allows_other_spellings(text: str, found: bool) -> None:
     pattern = re.compile(brand_pattern("eleven-labs.io"), re.IGNORECASE)
 
     assert bool(pattern.search(text)) is found
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "category"),
+    [
+        ("/blog/why-our-founders-left-google", "", "team"),
+        ("/blog/123", "Acme raises a $20M Series A", "team"),
+        ("/x", "A letter from our CEO", "team"),
+        ("/imprint", "", "contact"),
+        ("/blog/meet-jane-doe", "Meet Jane Doe, our new SVP of Engineering", "team"),
+        ("/x", "Industries", "customers"),
+        ("/solutions/developers", "Developers", "customers"),
+        ("/blog", " Blog ", "news index"),
+    ],
+)
+def test_words_of_a_link_hint_at_its_content(path: str, text: str, category: str) -> None:
+    hint = score_hint(f"https://acme.com{path}", text, "acme.com")
+
+    assert isinstance(hint, Relevance)
+    assert hint.category == category
+    assert hint.is_hint
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("/blog", ""),
+        ("/blog/1", "How to write a blog"),
+        ("/privacy", "Privacy"),
+        ("/blog/release-2", "What is new in 2.0"),
+        ("/docs/proceedings", "Efficient foundation models"),
+        ("/login", "Login for founders"),
+        ("/de/blog/founders", "Unsere Founders"),
+    ],
+)
+def test_links_without_a_hint_are_not_visited(path: str, text: str) -> None:
+    assert score_hint(f"https://acme.com{path}", text, "acme.com") is None
+
+
+@pytest.mark.parametrize(
+    ("url", "excluded"),
+    [
+        ("https://acme.com/blog/founders", False),
+        ("https://blog.acme.com/founders", False),
+        ("https://acme.com/en-us/about", False),
+        ("https://acme.com/signup", True),
+        ("https://app.acme.com/founders", True),
+        ("https://acme.com/fr/about", True),
+    ],
+)
+def test_some_pages_are_excluded_whoever_links_to_them(url: str, excluded: bool) -> None:
+    assert is_excluded(url, "acme.com") is excluded
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        ("info@acme.com", True),
+        ("info@mail.acme.com", True),
+        ("info@acmehq.com", True),
+        ("info@acme.de", True),
+        ("info@umbrella.com", False),
+        ("info@acme.com.evil.org", False),
+    ],
+)
+def test_company_address(email: str, expected: bool) -> None:
+    assert is_company_address(email, "acme.com") is expected

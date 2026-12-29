@@ -61,6 +61,15 @@ def brand_pattern(domain: str) -> str:
     return r"(?<!\w)" + r"[\s-]?".join(map(re.escape, letters)) + r"(?!\w)"
 
 
+def is_company_address(email: str, domain: str) -> bool:
+    """Accept addresses at the company's domain, and at domains with its name."""
+    host = email.rpartition("@")[2]
+    ours, theirs = brand_name(domain), brand_name(host)
+    # A longer name, such as acmehq.com. Short names are part of many others.
+    is_variant = len(ours) >= 4 and (theirs.startswith(ours) or theirs.endswith(ours))
+    return host.endswith(f".{domain}") or ours == theirs or is_variant
+
+
 def is_in_scope(url: str, domain: str) -> bool:
     """Tell whether a URL is on the domain itself or one of its subdomains."""
     host = urlsplit(url).hostname or ""
@@ -140,6 +149,7 @@ class Relevance:
 
     score: int
     category: str
+    is_hint: bool = False  # From ``score_hint``: only of use while the subject is missing.
 
 
 def score_link(url: str, text: str, domain: str) -> Relevance | None:
@@ -178,6 +188,60 @@ def score_link(url: str, text: str, domain: str) -> Relevance | None:
     score -= 20 if parts.query else 0
     score -= 15 if subdomain else 0
     return Relevance(score, category) if score > 0 else None
+
+
+def is_excluded(url: str, domain: str) -> bool:
+    """Tell whether a page is of no use whoever links to it: logins, apps, translations."""
+    parts = urlsplit(url)
+    path = parts.path.lower()
+    subdomain = f"{parts.hostname or ''}.".removesuffix(f"{domain}.").removeprefix("www.")
+    locale = _LOCALE.match(path)
+    return bool(
+        _EXCLUDED_PATHS.search(path)
+        or _EXCLUDED_SUBDOMAINS.search(subdomain)
+        or (locale and not locale[1].startswith("en"))
+    )
+
+
+NEWS_INDEX = "news index"
+# Words that promise something in a link of any kind, such as a blog post's title.
+_HINTS = (
+    (
+        Relevance(35, "team", is_hint=True),
+        re.compile(
+            r"\b((co-?)?founders?|founding|ceo|cto|chief \w+ officer|leadership|executives?"
+            r"|[se]?vp|president|head of|joins \w+ as|our story|board of directors"
+            r"|series [a-e]|seed round|funding)\b"
+        ),
+    ),
+    (
+        Relevance(25, "contact", is_hint=True),
+        re.compile(r"\b(imprint|impressum|legal notice|get in touch|e-?mail us|offices)\b"),
+    ),
+    (
+        Relevance(25, "customers", is_hint=True),
+        re.compile(r"\b(industries|solutions|built for|made for|who it s for|who uses)\b"),
+    ),
+)
+# An index of articles says little itself, but may link to one that introduces a leader.
+_NEWS_INDEX = Relevance(10, NEWS_INDEX, is_hint=True)
+_NEWS_LABELS = frozenset(["blog", "news", "newsroom", "company news", "announcements"])
+
+
+def score_hint(url: str, text: str, domain: str) -> Relevance | None:
+    """Rate a link that ``score_link`` does not recognise by what its words promise.
+
+    "Why our founders started Acme" may lead to a blog post, but is worth a look while
+    nothing is known about the founders. Most such articles turn out to say nothing about
+    it, so ``app.navigation`` tries pages that are clearly about the subject first.
+    """
+    if is_excluded(url, domain):
+        return None
+    if " ".join(text.lower().split()) in _NEWS_LABELS:
+        return _NEWS_INDEX
+    path = urlsplit(url).path.lower().replace("-", " ")
+    words = " ".join(re.findall(r"[a-z0-9-]+", f"{path} {text.lower()}"))
+    return next((relevance for relevance, hint in _HINTS if hint.search(words)), None)
 
 
 def _phrase(text: str, brand: str) -> str:

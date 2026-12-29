@@ -95,7 +95,24 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
 
-# --- Search results ----------------------------------------------------------
+_unset = {"default": None, "exclude_if": lambda value: value is None}
+_false = {"default": False, "exclude_if": lambda value: not value}
+
+
+# --- Navigation --------------------------------------------------------------
+
+
+class InformationNeed(StrEnum):
+    """What the crawler looks for. The first four are the sections of a profile.
+
+    A need is missing while less was found than ``app.gaps`` asks for, which can be some.
+    """
+
+    COMPANY_OVERVIEW = "company_overview"
+    TARGET_AUDIENCE = "target_audience"
+    CONTACT_POINTS = "contact_points"
+    LEADERSHIP = "leadership"
+    LINKEDIN_PROFILES = "linkedin_profiles"  # Of the leaders found so far.
 
 
 class SearchSource(StrEnum):
@@ -116,6 +133,50 @@ class SearchResult(StrictModel):
     query: str
 
 
+class AgentTool(StrEnum):
+    """The tools between which the planner chooses."""
+
+    VISIT_PAGE = "visit_page"
+    SEARCH_GOOGLE = "search_google"
+
+
+class NavigationAction(StrictModel):
+    """One use of a tool. Pages that were loaded together share a step."""
+
+    step: int = Field(ge=1)
+    tool: AgentTool
+    target: str = Field(description="The URL or the search query.")
+    reason: str
+    outcome: str
+    new_links: int = Field(ge=0, description="Promising links not known before.")
+    found: list[str] = Field(description="What the program recognised for the first time.")
+    missing: list[InformationNeed] = Field(description="What it still looked for after it.")
+
+
+class StopReason(StrEnum):
+    REQUIREMENTS_MET = "requirements_met"
+    NOTHING_LEFT = "nothing_left"  # No promising link and no further search.
+    STEP_BUDGET = "step_budget"
+    PAGE_BUDGET = "page_budget"
+    SEARCH_BUDGET = "search_budget"  # Nothing but another search could have helped.
+    TIME_BUDGET = "time_budget"
+    HOMEPAGE_UNAVAILABLE = "homepage_unavailable"
+    ERROR = "error"  # An unexpected problem. The pages loaded before are kept.
+
+
+class NavigationLog(StrictModel):
+    """How the crawler got to its pages, and what it could not find."""
+
+    stop_reason: StopReason
+    missing: list[InformationNeed]
+    actions: list[NavigationAction]
+    search_results: list[SearchResult]
+
+    @property
+    def searches(self) -> int:
+        return sum(action.tool is AgentTool.SEARCH_GOOGLE for action in self.actions)
+
+
 # --- Crawl result ------------------------------------------------------------
 
 
@@ -129,7 +190,7 @@ class PageOutcome(StrEnum):
     BLOCKED = "blocked"  # The site refuses automated visitors.
     NO_CONTENT = "no_content"  # Loaded, but empty or a "not found" page.
     OFF_SITE = "off_site"  # Redirected to a different domain.
-    DISALLOWED = "disallowed"  # robots.txt forbids it, so it was not requested.
+    DISALLOWED = "disallowed"  # robots.txt forbids it, or where it redirected to.
     ERROR = "error"  # An unexpected problem in the crawler itself.
 
 
@@ -148,6 +209,7 @@ class PageResult(StrictModel):
     relevance: int = Field(default=0, ge=0, description="Expected usefulness; homepage 100.")
     title: str = ""
     html: str = Field(default="", repr=False, description="Rendered HTML.")
+    found_by_search: bool = Field(**_false)
 
     @model_validator(mode="after")
     def _outcome_matches_content(self) -> Self:
@@ -162,6 +224,7 @@ class CrawlResult(StrictModel):
 
     website_url: HttpUrl
     pages: list[PageResult]
+    navigation: NavigationLog | None = Field(**_unset)
 
     def metadata(self) -> "CrawlMetadata":
         """Summarise the crawl in the form used by ``CompanyProfile``.
@@ -256,10 +319,14 @@ class PageDocument(StrictModel):
     linkedin_profiles: list[ProfileMention]
     stats: ContentStats
     warnings: list[str]
+    found_by_search: bool = Field(description="Read for the company's leaders only.", **_false)
 
 
 class CompanyDocument(StrictModel):
-    """Everything the LLM may use for one company, most relevant page first."""
+    """Everything the LLM may use for one company, most relevant page first.
+
+    Pages that only a search has found come after all others. ``emails`` has none of theirs.
+    """
 
     website_url: HttpUrl
     crawl_metadata: "CrawlMetadata"
@@ -267,6 +334,7 @@ class CompanyDocument(StrictModel):
     emails: list[EmailMention] = Field(description="One entry per address.")
     linkedin_profiles: list[ProfileMention] = Field(description="One entry per profile.")
     stats: ContentStats
+    navigation: NavigationLog | None = Field(**_unset)
 
 
 # --- Claims of the LLM -------------------------------------------------------
@@ -412,9 +480,6 @@ class Section(StrictModel, Generic[T]):
         if bool(self.error) != (self.status is SectionStatus.FAILED):
             raise ValueError("error must be present if, and only if, status is 'failed'")
         return self
-
-
-_unset = {"default": None, "exclude_if": lambda value: value is None}
 
 
 class ConfidenceBasis(StrictModel):

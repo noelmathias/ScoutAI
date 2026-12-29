@@ -20,6 +20,7 @@ from app.leadership import (
     NotConfirmed,
     Statement,
     find_statement,
+    is_leading_role,
     is_person_name,
 )
 from app.pagetext import PageText, Source, sentences
@@ -154,6 +155,16 @@ def find_people(pages: Sequence[PageText], brand: str) -> list[Person]:
             if len(tried) > MAX_TRIES:
                 break
     return list(people.values())
+
+
+def find_leaders(sources: Sequence[Source], brand: str) -> list[Person]:
+    """Find the company's leaders on pages that a search has found.
+
+    Such a page is often about an event or a product. An engineer who speaks there works
+    for the company, but does not lead it.
+    """
+    people = find_people([PageText(source) for source in sources], brand)
+    return [person for person in people if is_leading_role(person.role)]
 
 
 def _places_with_titles(page: PageText) -> Iterator[tuple[int, str, list[str]]]:

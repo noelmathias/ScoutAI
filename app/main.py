@@ -76,12 +76,13 @@ def main(argv: Sequence[str] = ()) -> int:
         f"{settings.ollama_base_url.host}:{settings.ollama_base_url.port}",  # No credentials.
     )
     logger.info(
-        "Limits: timeout=%dms pages_per_domain=%d domains=%d pages=%d llm_requests=%d",
+        "Limits: timeout=%dms pages_per_domain=%d domains=%d pages=%d llm_requests=%d searches=%d",
         settings.browser_timeout_ms,
         settings.max_pages_per_domain,
         settings.max_concurrent_domains,
         settings.max_concurrent_pages,
         settings.max_concurrent_llm_requests,
+        settings.max_searches_per_company if settings.serpapi_api_key else 0,
     )
     if not homepages:
         logger.info("No domains given, so there is nothing to crawl.")

@@ -1,7 +1,7 @@
 """Tests for the run metrics."""
 
 import pytest
-from builders import make_company, make_page
+from builders import make_company, make_navigation, make_page
 
 from app.candidates import find_candidates
 from app.llm import LlmUsage
@@ -101,3 +101,13 @@ def test_cost_is_zero_but_not_presented_as_free() -> None:
 @pytest.mark.parametrize("field", ["load_seconds", "prompt_seconds", "generation_seconds"])
 def test_every_phase_of_the_inference_is_reported(field: str) -> None:
     assert getattr(LlmMetrics.of([usage()]), field) > 0
+
+
+def test_searches_are_counted_and_their_cost_is_not_presented_as_zero() -> None:
+    searched = company().model_copy(update={"navigation": make_navigation(searches=2)})
+
+    run = summarise_run([searched, company()], "m:1b", 0)
+
+    assert run.totals.searches == 2
+    assert run.external_api_cost_usd is None
+    assert "SerpApi" in run.cost_note

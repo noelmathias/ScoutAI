@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app import crawler as crawler_module
 from app.browser import Link, PageLoadError, PageTimeoutError, RenderedPage
 from app.config import Settings
-from app.content_extractor import prepare_company
+from app.content_extractor import prepare_company, prepare_page
 from app.crawler import (
     DomainCrawler,
     Frontier,
@@ -23,12 +23,17 @@ from app.crawler import (
     judge_page,
 )
 from app.schemas import (
+    AgentTool,
     CompanyDocument,
     CrawlResult,
+    InformationNeed,
+    NavigationLog,
     PageOutcome,
     PageResult,
     ProcessingStatus,
+    StopReason,
 )
+from app.search import SearchError, SearchHit
 
 HOME = "https://acme.com/"
 TEXT = "Acme makes scheduling software that small clinics use every day. " * 3
@@ -40,14 +45,15 @@ def page(
     status: int | None = 200,
     title: str = "Acme",
     text: str = TEXT,
+    body: str | None = None,
 ) -> RenderedPage:
-    """Return a rendered page. Links are paths or full URLs."""
+    """Return a rendered page. Links are paths or full URLs, and ``body`` is HTML."""
     return RenderedPage(
         url=url,
         status_code=status,
         title=title,
         text=text,
-        html=f"<html>{text}</html>",
+        html=f"<html>{text if body is None else body}</html>",
         links=tuple(Link(httpx.URL(HOME).join(link).__str__(), "") for link in links),
     )
 
@@ -77,8 +83,11 @@ class FakeBrowser:
 class Crawl:
     """Runs one crawl and keeps what happened."""
 
-    def __init__(self, site: dict[str, Any], robots: str = "", **settings: Any) -> None:
+    def __init__(
+        self, site: dict[str, Any], robots: str = "", search: Any = None, **settings: Any
+    ) -> None:
         self.browser = FakeBrowser(site)
+        self.search = search
         self.pauses: list[float] = []
         self.result = asyncio.run(self._run(robots, Settings(**settings)))
         self.outcomes = {
@@ -91,7 +100,13 @@ class Crawl:
 
         transport = httpx.MockTransport(lambda _: httpx.Response(200, text=robots))
         async with httpx.AsyncClient(transport=transport) as http:
-            return await DomainCrawler(HOME, self.browser, http, settings, sleep).run()
+            crawler = DomainCrawler(HOME, self.browser, http, settings, sleep, self.search)
+            return await crawler.run()
+
+    @property
+    def navigation(self) -> NavigationLog:
+        assert self.result.navigation is not None
+        return self.result.navigation
 
 
 def home(*links: str) -> RenderedPage:
@@ -367,6 +382,285 @@ def test_page_reached_by_redirect_replaces_its_earlier_failure() -> None:
     )
 
     assert crawl.outcomes == {"/": "success", "/about": "success"}
+
+
+def test_page_that_redirects_to_a_forbidden_one_is_not_used() -> None:
+    crawl = Crawl(
+        {"/": home("/about", "/team"), "/about": page(f"{HOME}private/x"), **ok("/team")},
+        robots="User-agent: *\nDisallow: /private",
+    )
+
+    assert crawl.outcomes == {"/": "success", "/about": "disallowed", "/team": "success"}
+
+
+# --- Navigation --------------------------------------------------------------
+
+
+class FakeSearch:
+    """Answers queries that contain a certain text. Everything else has no results."""
+
+    def __init__(self, answers: dict[str, list[SearchHit] | Exception] | Exception) -> None:
+        self.answers = answers
+        self.queries: list[str] = []
+
+    async def search(self, query: str) -> list[SearchHit]:
+        self.queries.append(query)
+        if isinstance(self.answers, Exception):
+            raise self.answers
+        for text, answer in self.answers.items():
+            if text in query:
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        return []
+
+
+def article(name: str, title: str) -> str:
+    return f"<main><h1>News</h1><p>{TEXT}</p><p>{name}, {title} of Acme, wrote this.</p></main>"
+
+
+COMPLETE = """<main><h1>About Acme</h1>
+<p>Acme is a calendar for schools, banks and hotels.</p>
+<p>Write to a@acme.com, b@acme.com or c@acme.com.</p>
+<h2>Leadership</h2>""" + "".join(
+    f'<h4>{name}</h4><p>CTO</p><p><a href="https://www.linkedin.com/in/{number}x">{name}</a></p>'
+    for number, name in enumerate(["Jane Doe", "John Roe", "Mia Wong"])
+)
+
+
+def test_crawl_ends_when_nothing_is_missing() -> None:
+    links = ["/about", "/pricing", "/customers", "/careers"]
+    crawl = Crawl(
+        {"/": home(*links), "/about": page(f"{HOME}about", body=COMPLETE), **ok(*links[1:])},
+        search=(search := FakeSearch({})),
+        max_concurrent_pages=1,
+    )
+
+    assert crawl.browser.requests == [HOME, f"{HOME}about"]
+    assert search.queries == []
+    assert crawl.navigation.stop_reason is StopReason.REQUIREMENTS_MET
+    assert crawl.navigation.missing == []
+
+
+def test_leader_in_an_unlinked_article_is_found_with_a_search() -> None:
+    snippet = "Acme CEO Jane Doe tells how it began"
+    hit = SearchHit("Why we started Acme", f"{HOME}blog/start?utm_source=g", snippet)
+    crawl = Crawl(
+        {
+            "/": home("/team", "/careers"),
+            **ok("/team"),
+            "/blog/start": page(f"{HOME}blog/start", body=article("Jane Doe", "CEO")),
+        },
+        search=(search := FakeSearch({"site:acme.com (founder": [hit]})),
+        max_concurrent_pages=1,
+    )
+
+    # The website's own links come first.
+    paths = ["", "team", "careers", "blog/start"]
+    assert crawl.browser.requests == [f"{HOME}{path}" for path in paths]
+    assert search.queries[0].startswith("site:acme.com (founder")
+    actions = crawl.navigation.actions
+    assert [a.tool for a in actions[:6]] == [
+        *[AgentTool.VISIT_PAGE] * 3,
+        *[AgentTool.SEARCH_GOOGLE] * 2,
+        AgentTool.VISIT_PAGE,
+    ]
+    assert actions[3].new_links == 1 and actions[3].outcome == "1 results"
+    assert "leadership: Jane Doe, CEO" in actions[5].found
+    assert InformationNeed.LINKEDIN_PROFILES not in actions[4].missing
+    assert InformationNeed.LINKEDIN_PROFILES in actions[5].missing
+    assert any(query.startswith('site:linkedin.com/in "Jane Doe"') for query in search.queries)
+    assert crawl.navigation.search_results[0].title == "Why we started Acme"
+
+
+@pytest.mark.parametrize("max_pages", [1, 3, 5, 8])
+def test_search_never_takes_the_place_of_a_page_of_the_website(max_pages: int) -> None:
+    paths = ["/about", "/team", "/contact", "/pricing", "/careers", "/customers"]
+    posts = [f"/blog/{n}" for n in range(9)]
+    site = {"/": home(*paths), **ok(*paths, *posts)}
+    hits = [SearchHit("The founders of Acme", f"{HOME}{path[1:]}", "") for path in posts]
+
+    alone = Crawl(site, max_pages_per_domain=max_pages)
+    searching = Crawl(site, search=FakeSearch({"site:acme": hits}), max_pages_per_domain=max_pages)
+
+    before = alone.browser.requests
+    assert searching.browser.requests[: len(before)] == before
+    assert 0 < len(searching.browser.requests) - len(before) <= 3
+    assert all("/blog/" in url for url in searching.browser.requests[len(before) :])
+
+
+def test_pages_found_by_a_search_are_marked() -> None:
+    hit = SearchHit("Meet Jane Doe, Acme's New CTO", f"{HOME}blog/jane", "")
+
+    crawl = Crawl(
+        {"/": home("/team"), **ok("/team", "/blog/jane")}, search=FakeSearch({"founder": [hit]})
+    )
+
+    marked = {str(p.url): p.found_by_search for p in crawl.result.pages}
+    assert marked == {HOME: False, f"{HOME}team": False, f"{HOME}blog/jane": True}
+
+
+def test_leader_is_found_through_the_blog_without_a_search() -> None:
+    blog = replace(
+        page(f"{HOME}blog"),
+        links=(
+            Link(f"{HOME}blog/release-2", "What is new in 2.0"),
+            Link(f"{HOME}blog/meet-jane", "Meet Jane Doe, our new SVP of Engineering"),
+        ),
+    )
+    site = {
+        "/": replace(home(), links=(Link(f"{HOME}blog", "Blog"), Link(f"{HOME}careers", ""))),
+        "/blog": blog,
+        "/blog/meet-jane": page(
+            f"{HOME}blog/meet-jane", body=article("Jane Doe", "SVP of Engineering")
+        ),
+        **ok("/careers"),
+    }
+
+    crawl = Crawl(site, max_concurrent_pages=1)
+
+    assert crawl.browser.requests == [
+        HOME,
+        f"{HOME}careers",
+        f"{HOME}blog",
+        f"{HOME}blog/meet-jane",
+    ]
+    assert "leadership: Jane Doe, SVP of Engineering" in crawl.navigation.actions[3].found
+
+
+def test_name_from_linkedin_is_looked_for_on_the_website() -> None:
+    lead = SearchHit("Jane Doe - CEO - Acme | LinkedIn", "https://linkedin.com/in/janedoe", "")
+    post = SearchHit("Hello", f"{HOME}blog/hello", "Written by Jane Doe")
+    crawl = Crawl(
+        {"/": home(), "/blog/hello": page(f"{HOME}blog/hello", body=article("Jane Doe", "CEO"))},
+        search=FakeSearch({"site:linkedin.com/in": [lead], 'site:acme.com "Jane Doe"': [post]}),
+    )
+
+    assert crawl.browser.requests == [HOME, f"{HOME}blog/hello"]  # LinkedIn is never loaded.
+    found = [text for action in crawl.navigation.actions for text in action.found]
+    assert "possible leader: Jane Doe" in found
+    assert "leadership: Jane Doe, CEO" in found
+    assert InformationNeed.LINKEDIN_PROFILES not in crawl.navigation.missing
+
+
+def test_nothing_is_visited_or_searched_for_twice() -> None:
+    hits = [SearchHit("Our founders", f"{HOME}{path}", "") for path in ("team", "blog/a", "#x")]
+    crawl = Crawl(
+        {
+            "/": home("/team", "/about", "/blog/a"),
+            **ok("/team"),
+            "/about": page(f"{HOME}about", ["/", "/team", "/about", "/blog/a"]),
+            "/blog/a": page(f"{HOME}blog/a", ["/about", "/blog/a?utm_source=x", "/de/team"]),
+        },
+        search=(search := FakeSearch({"site:": hits})),
+        max_searches_per_company=20,
+    )
+
+    assert len(crawl.browser.requests) == len(set(crawl.browser.requests)) == 4
+    assert len(search.queries) == len(set(search.queries)) == 3
+
+
+class EndlessSearch(FakeSearch):
+    """Finds new pages and new people every time."""
+
+    async def search(self, query: str) -> list[SearchHit]:
+        self.queries.append(query)
+        n = len(self.queries)
+        name = f"Jane {'ABCDEFGHIJKLMNOPQRST'[n]}oe"
+        return [
+            SearchHit(f"Our founder {name}", f"{HOME}blog/{n}", ""),
+            SearchHit(f"{name} - CEO - Acme | LinkedIn", f"https://linkedin.com/in/x{n}", ""),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [
+        ({"max_navigation_steps": 6, "max_searches_per_company": 20}, StopReason.STEP_BUDGET),
+        ({"max_pages_per_domain": 4, "max_searches_per_company": 20}, StopReason.PAGE_BUDGET),
+        (
+            {"max_search_pages_per_company": 1, "max_searches_per_company": 20},
+            StopReason.PAGE_BUDGET,
+        ),
+        ({"max_searches_per_company": 2}, StopReason.SEARCH_BUDGET),
+    ],
+)
+def test_crawl_ends_with_the_first_budget_that_is_used_up(
+    settings: dict[str, int], reason: StopReason
+) -> None:
+    crawl = Crawl({"/": home()}, search=(search := EndlessSearch({})), **settings)
+
+    assert crawl.navigation.stop_reason is reason
+    assert crawl.navigation.actions[-1].step <= settings.get("max_navigation_steps", 60)
+    found = [url for url in crawl.browser.requests if "/blog/" in url]
+    assert len(found) <= settings.get("max_search_pages_per_company", 3)
+    assert len(crawl.browser.requests) - len(found) <= settings.get("max_pages_per_domain", 8)
+    assert len(search.queries) <= settings["max_searches_per_company"]
+
+
+def test_crawl_ends_when_the_time_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    times = iter([0, 1, 299, 301])
+    monkeypatch.setattr(crawler_module, "monotonic", lambda: next(times))
+    paths = ["/about", "/team", "/contact", "/pricing"]
+
+    crawl = Crawl({"/": home(*paths), **ok(*paths)}, max_concurrent_pages=1)
+
+    assert crawl.navigation.stop_reason is StopReason.TIME_BUDGET
+    assert len(crawl.browser.requests) == 3
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        (SearchError("The search quota is used up"), "The search quota is used up"),
+        (ValueError("https://serpapi.com?api_key=secret"), "Unexpected problem: ValueError"),
+    ],
+)
+def test_crawl_goes_on_without_a_search_that_fails(
+    problem: Exception, message: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    site = {"/": home("/pricing", "/careers"), **ok("/pricing", "/careers")}
+
+    with caplog.at_level(logging.DEBUG):
+        crawl = Crawl(site, search=(search := FakeSearch(problem)))
+
+    assert len(search.queries) == 1
+    assert crawl.outcomes == Crawl(site).outcomes == dict.fromkeys(crawl.outcomes, "success")
+    [action] = [a for a in crawl.navigation.actions if a.tool is AgentTool.SEARCH_GOOGLE]
+    assert (action.outcome, action.new_links) == (message, 0)
+    assert "search_failed" in caplog.text and "secret" not in caplog.text
+
+
+def test_problem_with_reading_a_page_does_not_end_the_crawl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def prepare(result: PageResult, _: Settings) -> Any:
+        if result.url.path == "/about":
+            raise RuntimeError("a bug")
+        return prepare_page(result, _)
+
+    monkeypatch.setattr(crawler_module, "prepare_page", prepare)
+    crawl = Crawl({"/": home("/about"), "/about": page(f"{HOME}about", ["/team"]), **ok("/team")})
+
+    assert list(crawl.outcomes) == ["/", "/about", "/team"]
+
+
+def test_problem_with_the_planner_keeps_the_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_: Any) -> None:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(crawler_module.Planner, "next_step", fail)
+    crawl = Crawl({"/": home("/about")})
+
+    assert crawl.outcomes == {"/": "success"}
+    assert crawl.navigation.stop_reason is StopReason.ERROR
+
+
+def test_nothing_is_searched_for_if_the_homepage_does_not_load() -> None:
+    crawl = Crawl({"/": page(HOME, status=403)}, search=(search := FakeSearch({})))
+
+    assert search.queries == []
+    assert crawl.navigation.stop_reason is StopReason.HOMEPAGE_UNAVAILABLE
 
 
 # --- Judging pages -----------------------------------------------------------

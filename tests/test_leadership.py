@@ -6,7 +6,7 @@ The wrong candidates are modelled on real pages of the three target companies.
 import pytest
 from builders import make_page
 
-from app.leadership import NotConfirmed, find_statement, is_person_name
+from app.leadership import NotConfirmed, find_statement, is_leading_role, is_person_name
 from app.pagetext import PageText
 from app.prompt import Source
 from app.urls import brand_pattern
@@ -199,3 +199,23 @@ def test_person_names(name: str) -> None:
 )
 def test_other_texts_are_not_person_names(name: str) -> None:
     assert not is_person_name(name)
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "CEO & Co-Founder", "SVP of Engineering", "Head of Product", "General Counsel", "CISO",
+        "Vice President of Sales", "Product Architect/Co-Founder", "Managing Director",
+    ],
+)  # fmt: skip
+def test_leading_roles(role: str) -> None:
+    assert is_leading_role(role)
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["Software Engineer", "Developer Advocate", "Recruiter", "Product Manager",
+     "Executive Assistant to the CEO", "Associate Director", "Account Executive"],
+)  # fmt: skip
+def test_other_jobs_do_not_lead_the_company(role: str) -> None:
+    assert not is_leading_role(role)

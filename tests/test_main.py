@@ -1,6 +1,7 @@
 """Tests for the command-line entry point."""
 
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from builders import ABOUT_PAGE, ABOUT_TEXT, answer, make_company, make_page
 
 from app import crawler as crawler_module
 from app import main as main_module
-from app.browser import BrowserLaunchError
+from app.browser import BrowserLaunchError, RenderedPage
 from app.config import Settings
 from app.llm import OllamaClient
 from app.main import main
@@ -262,3 +263,111 @@ def test_server_credentials_are_not_logged(
 
     assert "localhost:11434" in caplog.text
     assert "s3cret" not in caplog.text
+
+
+# --- The whole pipeline with searches ----------------------------------------
+
+KEY = "secret-key-1234567890"
+JANE = "https://www.linkedin.com/in/janedoe"
+COMPANIES = ["acme.com", "broken.com", "acme.org"]
+
+
+class WebBrowser(FakeBrowser):
+    """The companies' websites. Their leader is only named in a post that nothing links."""
+
+    requests: list[str] = []
+
+    def __init__(self, _: Settings) -> None:
+        self.requests.clear()
+
+    async def load(self, url: str) -> RenderedPage:
+        self.requests.append(url)
+        host = httpx.URL(url).host
+        text = f"""<h1>About Acme</h1>
+            <p>Acme is a scheduling platform for dental clinics.</p>
+            <p>Acme helps clinics fill empty appointments.</p>
+            <p>Write to hello@{host} for any question.</p>"""
+        if url.endswith("/blog/start"):
+            text = """<h1>Why we started</h1><p>Every dentist knows empty appointments.</p>
+                <p>Jane Doe, CEO of Acme, tells how the company began in a small clinic.</p>"""
+        html = f"<html><title>Acme</title><body><main>{text}</main></body></html>"
+        return RenderedPage(url, 200, "Acme", text, html, ())
+
+
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Simulate the web, SerpApi and the LLM. Returns the search queries."""
+    queries: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host != "serpapi.com":
+            return httpx.Response(404)  # No robots.txt.
+        assert request.url.params["api_key"] == KEY
+        query = request.url.params["q"]
+        queries.append(query)
+        if "broken" in query:
+            return httpx.Response(400, json={"error": f"key {KEY}"})
+        results = []
+        if query.startswith("site:acme.com (founder"):
+            link = "https://acme.com/blog/start"
+            results = [{"title": "Why we started", "link": link, "snippet": "By Acme CEO Jane Doe"}]
+        elif query.startswith('site:linkedin.com/in "Jane Doe"'):
+            results = [
+                {"title": "Jane Doe - CEO - Acme | LinkedIn", "link": JANE},
+                {"title": "Mia Wong - CTO - Acme | LinkedIn", "link": f"{JANE}2"},
+            ]
+        return httpx.Response(
+            200, json={"search_metadata": {"status": "Success"}, "organic_results": results}
+        )
+
+    leaders = [
+        {
+            "source_id": "S1",
+            "quote": f"{name}, {role} of Acme",
+            "name": name,
+            "role": role,
+            "linkedin_url": None,
+        }
+        for name, role in (("Jane Doe", "CEO"), ("Mia Wong", "CTO"))
+    ]
+    use_fakes(monkeypatch, answer(leadership=leaders, contact_points=[]), [])
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, transport=transport))
+    monkeypatch.setattr(main_module, "crawl_and_process", crawler_module.crawl_and_process)
+    monkeypatch.setattr(crawler_module, "BrowserClient", WebBrowser)
+    monkeypatch.setenv("CRAWL_DELAY_MS", "0")
+    return queries
+
+
+def read(output: Path, name: str) -> Any:
+    return json.loads((output / name).read_text(encoding="utf-8"))
+
+
+def test_without_a_key_only_the_websites_are_used(web: list[str], output: Path) -> None:
+    assert main(["--enrich", *COMPANIES]) == 0
+
+    assert web == []
+    assert WebBrowser.requests == [f"https://{domain}/" for domain in COMPANIES]
+    for item in read(output, "output.json"):
+        profile = CompanyProfile.model_validate(item)
+        assert profile.company_overview.data and profile.contact_points.data
+        assert profile.leadership.status == "not_found"
+    assert read(output, "metrics.json")["external_api_cost_usd"] == 0
+
+
+@pytest.mark.parametrize("mode", [[], ["--content"]])
+def test_other_modes_show_what_the_crawler_did(
+    monkeypatch: pytest.MonkeyPatch,
+    web: list[str],
+    capsys: pytest.CaptureFixture[str],
+    mode: list[str],
+) -> None:
+    monkeypatch.setenv("SERPAPI_API_KEY", KEY)
+
+    assert main([*mode, "acme.com"]) == 0
+
+    out, err = capsys.readouterr()
+    [item] = json.loads(out)
+    assert item["navigation"]["stop_reason"] == "nothing_left"
+    assert item["navigation"]["actions"][0]["target"] == "https://acme.com/"
+    assert KEY not in out + err
