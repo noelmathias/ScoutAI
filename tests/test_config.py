@@ -56,6 +56,8 @@ def test_environment_overrides_env_file(
         ("MAX_CONCURRENT_DOMAINS", "0"),
         ("MAX_CONCURRENT_PAGES", "1000"),
         ("MAX_CONCURRENT_LLM_REQUESTS", "-1"),
+        ("MAX_SEARCHES_PER_COMPANY", "-1"),
+        ("SEARCH_TIMEOUT_SECONDS", "0"),
         ("LOG_LEVEL", "LOUD"),
     ],
 )
@@ -109,3 +111,27 @@ def test_answer_must_leave_room_for_a_prompt() -> None:
     assert Settings(llm_context_tokens=4096, llm_max_output_tokens=2096)
     with pytest.raises(ValidationError, match="LLM_CONTEXT_TOKENS must be at least 2000 larger"):
         Settings(llm_context_tokens=4096, llm_max_output_tokens=2097)
+
+
+@pytest.mark.parametrize("value", ["", "   ", None])
+def test_search_key_is_optional(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is not None:
+        monkeypatch.setenv("SERPAPI_API_KEY", value)
+
+    assert not Settings().serpapi_api_key
+
+
+def test_search_key_is_never_shown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("SERPAPI_API_KEY", " secret-key ")
+    settings = Settings()
+
+    assert settings.serpapi_api_key is not None
+    assert settings.serpapi_api_key.get_secret_value() == "secret-key"
+    assert "secret-key" not in f"{settings} {settings!r} {settings.model_dump_json()}"
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("SERPAPI_KEY=secret-key\n", encoding="utf-8")  # The name is misspelled.
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=env_file)
+    assert "serpapi_key" in str(caught.value).lower()
+    assert "secret-key" not in str(caught.value)

@@ -8,7 +8,7 @@ components that need it.
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, HttpUrl, model_validator
+from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +30,7 @@ class Settings(BaseSettings):
         extra="forbid",
         frozen=True,
         str_strip_whitespace=True,
+        hide_input_in_errors=True,  # A misspelled key name must not print the key.
     )
 
     llm_provider: Literal["ollama"] = "ollama"
@@ -96,6 +97,16 @@ class Settings(BaseSettings):
         ge=0,
         le=60_000,
         description="Minimum time between page loads on one domain.",
+    )
+
+    serpapi_api_key: SecretStr | None = Field(
+        default=None,
+        description="Turns on Google searches through SerpApi. Without it, only the "
+        "companies' websites are used.",
+    )
+    max_searches_per_company: int = Field(default=5, ge=0, le=20)
+    search_timeout_seconds: int = Field(
+        default=20, ge=1, le=120, description="Limit for one attempt at a search."
     )
 
     max_html_chars: int = Field(

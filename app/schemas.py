@@ -95,6 +95,27 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
 
+# --- Search results ----------------------------------------------------------
+
+
+class SearchSource(StrEnum):
+    """What kind of page a search result leads to."""
+
+    COMPANY_WEBSITE = "company_website"
+    LINKEDIN_PROFILE = "linkedin_profile"
+    OTHER = "other"
+
+
+class SearchResult(StrictModel):
+    """One result of a Google search. It is a lead, never evidence for a fact."""
+
+    title: str
+    url: HttpUrl
+    snippet: str
+    source_type: SearchSource
+    query: str
+
+
 # --- Crawl result ------------------------------------------------------------
 
 
