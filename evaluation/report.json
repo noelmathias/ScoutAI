@@ -1,0 +1,1376 @@
+{
+  "schema_version": 1,
+  "benchmark": {
+    "version": "1.0",
+    "captured_on": "2026-12-29",
+    "companies": 3,
+    "verified_facts": 100,
+    "pending_facts": 7,
+    "unavailable_facts": 8,
+    "scope": "This is a selection. Recall says how much of it a profile has, not how much of everything that the websites say. Facts that are only on other pages than those listed under pages_checked are missing."
+  },
+  "fingerprints": {
+    "gold_dataset": "fb02e17713d22afd14547f51bd895235eab0fe95f137e66e0823ed8ce8d181eb",
+    "predictions": "ae70e07876547c5a13f742bf35f85c38aef1b3249ad4e659ae2e6137452b794c",
+    "captured_pages": "cd4c4e30289cf98f03bf5d5b33518c9c7308fbd13f64e9a080fe67b6a45f2de2"
+  },
+  "companies_not_in_benchmark": [],
+  "micro": {
+    "true_positives": 57,
+    "false_positives": 1,
+    "false_negatives": 43,
+    "precision": 0.983,
+    "recall": 0.57,
+    "f1": 0.722
+  },
+  "macro_by_company": {
+    "precision": 0.972,
+    "recall": 0.564,
+    "f1": 0.702,
+    "averaged": {
+      "precision": 3,
+      "recall": 3,
+      "f1": 3
+    }
+  },
+  "macro_by_field": {
+    "precision": 0.989,
+    "recall": 0.59,
+    "f1": 0.718,
+    "averaged": {
+      "precision": 6,
+      "recall": 6,
+      "f1": 6
+    }
+  },
+  "fields": {
+    "company_overview": {
+      "true_positives": 23,
+      "false_positives": 0,
+      "false_negatives": 11,
+      "precision": 1.0,
+      "recall": 0.676,
+      "f1": 0.807
+    },
+    "target_audience": {
+      "true_positives": 14,
+      "false_positives": 1,
+      "false_negatives": 12,
+      "precision": 0.933,
+      "recall": 0.538,
+      "f1": 0.683
+    },
+    "contact_email": {
+      "true_positives": 9,
+      "false_positives": 0,
+      "false_negatives": 6,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75
+    },
+    "leader_name": {
+      "true_positives": 4,
+      "false_positives": 0,
+      "false_negatives": 7,
+      "precision": 1.0,
+      "recall": 0.364,
+      "f1": 0.533
+    },
+    "leader_title": {
+      "true_positives": 4,
+      "false_positives": 0,
+      "false_negatives": 7,
+      "precision": 1.0,
+      "recall": 0.364,
+      "f1": 0.533
+    },
+    "linkedin_profile": {
+      "true_positives": 3,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "weak_fields": [
+    "leader_name",
+    "leader_title",
+    "target_audience"
+  ],
+  "missed_by_reason": {
+    "overlooked": 13,
+    "named_elsewhere": 12,
+    "page_not_visited": 18
+  },
+  "companies": [
+    {
+      "company": "postman.com",
+      "processing_status": "completed",
+      "confidence": 0.89,
+      "scores": {
+        "true_positives": 26,
+        "false_positives": 0,
+        "false_negatives": 8,
+        "precision": 1.0,
+        "recall": 0.765,
+        "f1": 0.867
+      },
+      "fields": {
+        "company_overview": {
+          "true_positives": 8,
+          "false_positives": 0,
+          "false_negatives": 4,
+          "precision": 1.0,
+          "recall": 0.667,
+          "f1": 0.8
+        },
+        "target_audience": {
+          "true_positives": 6,
+          "false_positives": 0,
+          "false_negatives": 1,
+          "precision": 1.0,
+          "recall": 0.857,
+          "f1": 0.923
+        },
+        "contact_email": {
+          "true_positives": 3,
+          "false_positives": 0,
+          "false_negatives": 3,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.667
+        },
+        "leader_name": {
+          "true_positives": 3,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "leader_title": {
+          "true_positives": 3,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "linkedin_profile": {
+          "true_positives": 3,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "weak_fields": [
+        "contact_email",
+        "company_overview"
+      ],
+      "missed_by_reason": {
+        "overlooked": 5,
+        "page_not_visited": 3
+      },
+      "evidence": {
+        "facts": 13,
+        "facts_cited": 13,
+        "facts_supported": 13,
+        "citation_coverage": 1.0,
+        "unsupported_claim_rate": 0.0,
+        "quotations": 19,
+        "quotations_exact": 19,
+        "quotations_not_found": 0,
+        "quotations_not_checked": 0,
+        "quotation_validity": 1.0,
+        "source_urls_valid": 19,
+        "source_url_validity": 1.0,
+        "rejected_claims": 2
+      }
+    },
+    {
+      "company": "supabase.com",
+      "processing_status": "completed",
+      "confidence": 0.88,
+      "scores": {
+        "true_positives": 20,
+        "false_positives": 0,
+        "false_negatives": 15,
+        "precision": 1.0,
+        "recall": 0.571,
+        "f1": 0.727
+      },
+      "fields": {
+        "company_overview": {
+          "true_positives": 10,
+          "false_positives": 0,
+          "false_negatives": 1,
+          "precision": 1.0,
+          "recall": 0.909,
+          "f1": 0.952
+        },
+        "target_audience": {
+          "true_positives": 3,
+          "false_positives": 0,
+          "false_negatives": 10,
+          "precision": 1.0,
+          "recall": 0.231,
+          "f1": 0.375
+        },
+        "contact_email": {
+          "true_positives": 5,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "leader_name": {
+          "true_positives": 1,
+          "false_positives": 0,
+          "false_negatives": 2,
+          "precision": 1.0,
+          "recall": 0.333,
+          "f1": 0.5
+        },
+        "leader_title": {
+          "true_positives": 1,
+          "false_positives": 0,
+          "false_negatives": 2,
+          "precision": 1.0,
+          "recall": 0.333,
+          "f1": 0.5
+        },
+        "linkedin_profile": {
+          "true_positives": 0,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "weak_fields": [
+        "target_audience",
+        "leader_name",
+        "leader_title"
+      ],
+      "missed_by_reason": {
+        "overlooked": 1,
+        "named_elsewhere": 12,
+        "page_not_visited": 2
+      },
+      "evidence": {
+        "facts": 10,
+        "facts_cited": 10,
+        "facts_supported": 10,
+        "citation_coverage": 1.0,
+        "unsupported_claim_rate": 0.0,
+        "quotations": 11,
+        "quotations_exact": 11,
+        "quotations_not_found": 0,
+        "quotations_not_checked": 0,
+        "quotation_validity": 1.0,
+        "source_urls_valid": 11,
+        "source_url_validity": 1.0,
+        "rejected_claims": 2
+      }
+    },
+    {
+      "company": "vapi.ai",
+      "processing_status": "completed",
+      "confidence": 0.73,
+      "scores": {
+        "true_positives": 11,
+        "false_positives": 1,
+        "false_negatives": 20,
+        "precision": 0.917,
+        "recall": 0.355,
+        "f1": 0.512
+      },
+      "fields": {
+        "company_overview": {
+          "true_positives": 5,
+          "false_positives": 0,
+          "false_negatives": 6,
+          "precision": 1.0,
+          "recall": 0.455,
+          "f1": 0.625
+        },
+        "target_audience": {
+          "true_positives": 5,
+          "false_positives": 1,
+          "false_negatives": 1,
+          "precision": 0.833,
+          "recall": 0.833,
+          "f1": 0.833
+        },
+        "contact_email": {
+          "true_positives": 1,
+          "false_positives": 0,
+          "false_negatives": 3,
+          "precision": 1.0,
+          "recall": 0.25,
+          "f1": 0.4
+        },
+        "leader_name": {
+          "true_positives": 0,
+          "false_positives": 0,
+          "false_negatives": 5,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "leader_title": {
+          "true_positives": 0,
+          "false_positives": 0,
+          "false_negatives": 5,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "linkedin_profile": {
+          "true_positives": 0,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "weak_fields": [
+        "leader_name",
+        "leader_title",
+        "contact_email"
+      ],
+      "missed_by_reason": {
+        "overlooked": 7,
+        "page_not_visited": 13
+      },
+      "evidence": {
+        "facts": 8,
+        "facts_cited": 8,
+        "facts_supported": 8,
+        "citation_coverage": 1.0,
+        "unsupported_claim_rate": 0.0,
+        "quotations": 13,
+        "quotations_exact": 13,
+        "quotations_not_found": 0,
+        "quotations_not_checked": 0,
+        "quotation_validity": 1.0,
+        "source_urls_valid": 13,
+        "source_url_validity": 1.0,
+        "rejected_claims": 3
+      }
+    }
+  ],
+  "evidence": {
+    "facts": 31,
+    "facts_cited": 31,
+    "facts_supported": 31,
+    "citation_coverage": 1.0,
+    "unsupported_claim_rate": 0.0,
+    "quotations": 43,
+    "quotations_exact": 43,
+    "quotations_not_found": 0,
+    "quotations_not_checked": 0,
+    "quotation_validity": 1.0,
+    "source_urls_valid": 43,
+    "source_url_validity": 1.0,
+    "rejected_claims": 7
+  },
+  "confidence": {
+    "companies": [
+      {
+        "company": "postman.com",
+        "confidence": 0.89,
+        "precision": 1.0,
+        "recall": 0.765,
+        "f1": 0.867,
+        "gap": 0.023
+      },
+      {
+        "company": "supabase.com",
+        "confidence": 0.88,
+        "precision": 1.0,
+        "recall": 0.571,
+        "f1": 0.727,
+        "gap": 0.153
+      },
+      {
+        "company": "vapi.ai",
+        "confidence": 0.73,
+        "precision": 0.917,
+        "recall": 0.355,
+        "f1": 0.512,
+        "gap": 0.218
+      }
+    ],
+    "ranges": [
+      {
+        "start": 0.0,
+        "end": 0.5,
+        "companies": 0,
+        "mean_confidence": null,
+        "mean_f1": null
+      },
+      {
+        "start": 0.5,
+        "end": 0.7,
+        "companies": 0,
+        "mean_confidence": null,
+        "mean_f1": null
+      },
+      {
+        "start": 0.7,
+        "end": 0.8,
+        "companies": 1,
+        "mean_confidence": null,
+        "mean_f1": null
+      },
+      {
+        "start": 0.8,
+        "end": 0.9,
+        "companies": 2,
+        "mean_confidence": null,
+        "mean_f1": null
+      },
+      {
+        "start": 0.9,
+        "end": 1.0,
+        "companies": 0,
+        "mean_confidence": null,
+        "mean_f1": null
+      }
+    ],
+    "note": "Sample size: 3 profiles. This is a description, and not a calibration: it cannot show how reliable the confidence scores are in general. Means are only given for ranges with at least 5 profiles."
+  },
+  "findings": {
+    "correct": [
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is an API platform",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-api-platform"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is for building and using APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-build-and-use-apis"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is used to design APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-design"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is used to test APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-test"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is used to document APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-document"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is used to monitor APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-monitor"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is used to govern APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-govern"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "All steps take place in one connected system",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-overview-one-system"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Developers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-developers"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "QA engineers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-qa-engineers"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "API and platform teams",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-api-and-platform-teams"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Security and governance teams",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-security-and-governance-teams"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Individuals",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-individuals"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Enterprises",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-audience-enterprises"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "info@postman.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-email-info"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "info-jp@postman.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-email-info-jp"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "help@postman.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-email-help"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Abhinav Asthana",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-leader-abhinav-asthana"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_title",
+        "person": "Abhinav Asthana",
+        "value": "CEO and co-founder",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-title-abhinav-asthana"
+      },
+      {
+        "company": "postman.com",
+        "field": "linkedin_profile",
+        "person": "Abhinav Asthana",
+        "value": "https://www.linkedin.com/in/abhinavasthana",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-linkedin-abhinav-asthana"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Ankit Sobti",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-leader-ankit-sobti"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_title",
+        "person": "Ankit Sobti",
+        "value": "CTO/Co-Founder",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-title-ankit-sobti"
+      },
+      {
+        "company": "postman.com",
+        "field": "linkedin_profile",
+        "person": "Ankit Sobti",
+        "value": "https://www.linkedin.com/in/ankit-sobti",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-linkedin-ankit-sobti"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Abhijit Kane",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-leader-abhijit-kane"
+      },
+      {
+        "company": "postman.com",
+        "field": "leader_title",
+        "person": "Abhijit Kane",
+        "value": "Product Architect/Co-Founder",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-title-abhijit-kane"
+      },
+      {
+        "company": "postman.com",
+        "field": "linkedin_profile",
+        "person": "Abhijit Kane",
+        "value": "https://www.linkedin.com/in/abhijitkane",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "postman-linkedin-abhijit-kane"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase is the Postgres development platform",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-postgres-development-platform"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase is built by developers for developers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-by-developers"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Every project starts with a Postgres database",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-postgres-database"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase provides authentication",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-authentication"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase provides instant data APIs",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-data-apis"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase runs edge functions",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-edge-functions"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase synchronises data in real time",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-realtime"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase stores files",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-storage"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase stores vector embeddings",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-vector-embeddings"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase is for building production-grade applications",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-overview-production-grade"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Developers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-audience-developers"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "New startup",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-audience-startups"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Large growing companies",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-audience-large-growing-companies"
+      },
+      {
+        "company": "supabase.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "legal@supabase.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-email-legal"
+      },
+      {
+        "company": "supabase.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "privacy@supabase.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-email-privacy"
+      },
+      {
+        "company": "supabase.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "abuse@supabase.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-email-abuse"
+      },
+      {
+        "company": "supabase.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "security@supabase.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-email-security"
+      },
+      {
+        "company": "supabase.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "help-events@supabase.com",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-email-help-events"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Tracy Lane",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-leader-tracy-lane"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_title",
+        "person": "Tracy Lane",
+        "value": "General Counsel",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "supabase-title-tracy-lane"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi is a platform for developers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-overview-platform-for-developers"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi is for building voice AI agents",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-overview-voice-ai-agents"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi is one platform for all voice agents",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-overview-one-platform"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi provides orchestration",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-overview-orchestration"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi provides real-time monitoring",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-overview-real-time-monitoring"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Enterprises",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-audience-enterprises"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Builders",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-audience-builders"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Scaling teams",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-audience-scaling-teams"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Developers",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-audience-developers"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Small businesses",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-audience-small-businesses"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "contact_email",
+        "person": null,
+        "value": "support@vapi.ai",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-email-support"
+      }
+    ],
+    "incorrect": [
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Global enterprises",
+        "verdict": "incorrect",
+        "reason": "repeats 'Enterprises'",
+        "fact_id": "vapi-audience-enterprises"
+      }
+    ],
+    "not_scored": [],
+    "missed": [
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman covers the whole API lifecycle",
+        "reason": "overlooked",
+        "source_url": "https://www.postman.com/company/about-postman/",
+        "fact_id": "postman-overview-api-lifecycle"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Teams collaborate on APIs in Postman",
+        "reason": "overlooked",
+        "source_url": "https://www.postman.com/company/about-postman/",
+        "fact_id": "postman-overview-collaboration"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman is an AI-native platform",
+        "reason": "overlooked",
+        "source_url": "https://www.postman.com/product/",
+        "fact_id": "postman-overview-ai-native"
+      },
+      {
+        "company": "postman.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Postman lets AI agents work with APIs",
+        "reason": "overlooked",
+        "source_url": "https://www.postman.com/product/",
+        "fact_id": "postman-overview-agents"
+      },
+      {
+        "company": "postman.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Teams building and shipping APIs",
+        "reason": "overlooked",
+        "source_url": "https://www.postman.com/pricing/",
+        "fact_id": "postman-audience-teams-building-apis"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "security@postman.com",
+        "reason": "page_not_visited",
+        "source_url": "https://www.postman.com/security/",
+        "fact_id": "postman-email-security"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "privacy@postman.com",
+        "reason": "page_not_visited",
+        "source_url": "https://privacy.postman.com/policies",
+        "fact_id": "postman-email-privacy"
+      },
+      {
+        "company": "postman.com",
+        "field": "contact_email",
+        "person": null,
+        "value": "accommodations@postman.com",
+        "reason": "page_not_visited",
+        "source_url": "https://www.postman.com/company/careers/",
+        "fact_id": "postman-email-accommodations"
+      },
+      {
+        "company": "supabase.com",
+        "field": "company_overview",
+        "person": null,
+        "value": "Supabase is open source",
+        "reason": "overlooked",
+        "source_url": "https://supabase.com/",
+        "fact_id": "supabase-overview-open-source"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Beginner developers",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/beginners",
+        "fact_id": "supabase-audience-beginner-developers"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Postgres developers",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/postgres-developers",
+        "fact_id": "supabase-audience-postgres-developers"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "AI builders",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/ai-builders",
+        "fact_id": "supabase-audience-ai-builders"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Vibe coders",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/vibe-coders",
+        "fact_id": "supabase-audience-vibe-coders"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Agencies",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/agencies",
+        "fact_id": "supabase-audience-agencies"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Enterprises",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/enterprise",
+        "fact_id": "supabase-audience-enterprises"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "B2B SaaS companies",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/b2b-saas",
+        "fact_id": "supabase-audience-b2b-saas"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Financial services companies",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/finserv",
+        "fact_id": "supabase-audience-financial-services"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Healthcare companies",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/healthcare",
+        "fact_id": "supabase-audience-healthcare"
+      },
+      {
+        "company": "supabase.com",
+        "field": "target_audience",
+        "person": null,
+        "value": "Hackathon participants",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/solutions/hackathon",
+        "fact_id": "supabase-audience-hackathons"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Paul Copplestone",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/blog/supabase-series-f",
+        "fact_id": "supabase-leader-paul-copplestone"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_name",
+        "person": null,
+        "value": "Ant Wilson",
+        "reason": "named_elsewhere",
+        "source_url": "https://supabase.com/blog/who-we-hire",
+        "fact_id": "supabase-leader-ant-wilson"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_title",
+        "person": "Paul Copplestone",
+        "value": "CEO and Co-Founder",
+        "reason": "page_not_visited",
+        "source_url": "https://supabase.com/blog/supabase-series-f",
+        "fact_id": "supabase-title-paul-copplestone"
+      },
+      {
+        "company": "supabase.com",
+        "field": "leader_title",
+        "person": "Ant Wilson",
+        "value": "CTO and Co-Founder",
+        "reason": "page_not_visited",
+        "source_url": "https://supabase.com/blog/who-we-hire",
+        "fact_id": "supabase-title-ant-wilson"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Voice agents can be configured in detail",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/",
+        "fact_id": "vapi-overview-configurability"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Voice agents are built, tested and deployed with Vapi",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/",
+        "fact_id": "vapi-overview-build-test-deploy"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi runs the infrastructure",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/",
+        "fact_id": "vapi-overview-infrastructure"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Vapi connects voice agents to telephony",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/",
+        "fact_id": "vapi-overview-telephony"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Every capability is available through an API",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/platform",
+        "fact_id": "vapi-overview-api"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "company_overview",
+        "person": null,
+        "value": "Customers bring their own models or choose managed ones",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/platform",
+        "fact_id": "vapi-overview-own-models"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "target_audience",
+        "person": null,
+        "value": "Early teams",
+        "reason": "overlooked",
+        "source_url": "https://vapi.ai/pricing",
+        "fact_id": "vapi-audience-early-teams"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "contact_email",
+        "person": null,
+        "value": "team@vapi.ai",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/brand",
+        "fact_id": "vapi-email-team"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "contact_email",
+        "person": null,
+        "value": "infosec@vapi.ai",
+        "reason": "page_not_visited",
+        "source_url": "https://security.vapi.ai/",
+        "fact_id": "vapi-email-infosec"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "contact_email",
+        "person": null,
+        "value": "privacy@vapi.ai",
+        "reason": "page_not_visited",
+        "source_url": "https://security.vapi.ai/",
+        "fact_id": "vapi-email-privacy"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Jordan Dearsley",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+        "fact_id": "vapi-leader-jordan-dearsley"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Nikhil Gupta",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+        "fact_id": "vapi-leader-nikhil-gupta"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Jayson Noland",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+        "fact_id": "vapi-leader-jayson-noland"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Jeff Liu",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+        "fact_id": "vapi-leader-jeff-liu"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Nathalie Criou",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/meet-nathalie-criou",
+        "fact_id": "vapi-leader-nathalie-criou"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Jordan Dearsley",
+        "value": "Founder & CEO",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+        "fact_id": "vapi-title-jordan-dearsley"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Nikhil Gupta",
+        "value": "Founder & CTO",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+        "fact_id": "vapi-title-nikhil-gupta"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Jayson Noland",
+        "value": "Chief Financial Officer",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+        "fact_id": "vapi-title-jayson-noland"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Jeff Liu",
+        "value": "SVP of Engineering",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+        "fact_id": "vapi-title-jeff-liu"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Nathalie Criou",
+        "value": "VP of Product",
+        "reason": "page_not_visited",
+        "source_url": "https://vapi.ai/blog/meet-nathalie-criou",
+        "fact_id": "vapi-title-nathalie-criou"
+      }
+    ],
+    "rightly_left_out": [
+      "supabase-linkedin-tracy-lane"
+    ],
+    "evidence_problems": []
+  },
+  "notes": [
+    "Recall is the share of the benchmark's facts that was found. The benchmark is a selection, so recall does not say how much of a whole website was found.",
+    "An incorrect statement repeats another one, or is not in the benchmark. If its evidence holds up, it can still be true; the benchmark then has a gap."
+  ]
+}

@@ -1,0 +1,1655 @@
+{
+  "schema_version": 1,
+  "version": "1.0",
+  "captured_on": "2026-12-29",
+  "scope": "This is a selection. Recall says how much of it a profile has, not how much of everything that the websites say. Facts that are only on other pages than those listed under pages_checked are missing.",
+  "method": "The facts were selected and verified by Claude, an AI model, on 29 December 2026. It read the companies' own pages in a browser, with a separate script instead of ScoutAI's extraction, and included pages that ScoutAI had not visited. It knew ScoutAI's results, so the selection was not blind. A program has looked up every quotation on its page word for word, and checks that it contains the fact; what it found is in evaluation/sources. No person has audited the facts yet. To do so, open source_url and search for quote. A quotation may run over several lines of the page; if it is only in the page's title, in its meta description or in a link, the notes say so.",
+  "selection_rules": {
+    "company_overview": "What the company says its product is, what it is for and what its main parts are, in the titles, meta descriptions and headline sections of the homepage, the product or platform page and the about or careers page. Every statement is a claim of its own. Left out: slogans, prices, numbers of users and customer results.",
+    "target_audience": "Groups of people or companies that the company names as users of the product, or to which it has dedicated a page. Left out: words that fit every business, such as 'teams' or 'companies', and the industries of single customers.",
+    "contact_email": "Every address on the company's own domain on the pages checked. Left out: addresses of other organisations.",
+    "leader_name": "Founders, executives, vice presidents and general counsels whom an official page names with their position. Left out: other employees, investors and people who are quoted as customers.",
+    "leader_title": "The position in the words of the official page. An alias has to name the same position: it may leave out 'Co-Founder', but not the job itself, and it may not change the rank.",
+    "linkedin_profile": "Personal profiles that an official page links to next to the person's name."
+  },
+  "companies": [
+    {
+      "domain": "postman.com",
+      "name": "Postman",
+      "pages_checked": [
+        "https://blog.postman.com/author/abhinav/",
+        "https://blog.postman.com/modern-software-is-built-on-apis-interview-with-postman-ceo-abhinav-asthana/",
+        "https://blog.postman.com/postman-livestream-ama-co-founder-abhijit-kane/",
+        "https://privacy.postman.com/policies",
+        "https://www.postman.com/",
+        "https://www.postman.com/company/about-postman/",
+        "https://www.postman.com/company/careers/",
+        "https://www.postman.com/company/contact-sales/",
+        "https://www.postman.com/company/contact-us/",
+        "https://www.postman.com/company/press-media/",
+        "https://www.postman.com/customer-stories/",
+        "https://www.postman.com/legal/",
+        "https://www.postman.com/legal/terms/",
+        "https://www.postman.com/postman-enterprise/",
+        "https://www.postman.com/pricing/",
+        "https://www.postman.com/product/",
+        "https://www.postman.com/security/",
+        "https://www.postman.com/security/vulnerability-reporting/"
+      ]
+    },
+    {
+      "domain": "supabase.com",
+      "name": "Supabase",
+      "pages_checked": [
+        "https://forms.supabase.com/enterprise",
+        "https://supabase.com/",
+        "https://supabase.com/blog/supabase-series-e",
+        "https://supabase.com/blog/supabase-series-f",
+        "https://supabase.com/blog/who-we-hire",
+        "https://supabase.com/careers",
+        "https://supabase.com/company",
+        "https://supabase.com/contact-us",
+        "https://supabase.com/contact/sales",
+        "https://supabase.com/customers",
+        "https://supabase.com/features",
+        "https://supabase.com/humans.txt",
+        "https://supabase.com/legal",
+        "https://supabase.com/pricing",
+        "https://supabase.com/privacy",
+        "https://supabase.com/security",
+        "https://supabase.com/solutions/agencies",
+        "https://supabase.com/solutions/agents",
+        "https://supabase.com/solutions/ai-builders",
+        "https://supabase.com/solutions/b2b-saas",
+        "https://supabase.com/solutions/beginners",
+        "https://supabase.com/solutions/developers",
+        "https://supabase.com/solutions/enterprise",
+        "https://supabase.com/solutions/finserv",
+        "https://supabase.com/solutions/hackathon",
+        "https://supabase.com/solutions/healthcare",
+        "https://supabase.com/solutions/hosted-postgres",
+        "https://supabase.com/solutions/innovation-teams",
+        "https://supabase.com/solutions/no-code",
+        "https://supabase.com/solutions/postgres-developers",
+        "https://supabase.com/solutions/startups",
+        "https://supabase.com/solutions/vibe-coders",
+        "https://supabase.com/support"
+      ]
+    },
+    {
+      "domain": "vapi.ai",
+      "name": "Vapi",
+      "pages_checked": [
+        "https://docs.vapi.ai/support",
+        "https://security.vapi.ai/",
+        "https://vapi.ai/",
+        "https://vapi.ai/blog",
+        "https://vapi.ai/blog/announcing-vapicon-2026",
+        "https://vapi.ai/blog/category/company_news",
+        "https://vapi.ai/blog/jayson-noland-cfo",
+        "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+        "https://vapi.ai/blog/meet-nathalie-criou",
+        "https://vapi.ai/blog/series-b",
+        "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+        "https://vapi.ai/blog/vapicon-2025-recap",
+        "https://vapi.ai/blog/vapicon-2026-round-up-recordings",
+        "https://vapi.ai/brand",
+        "https://vapi.ai/careers",
+        "https://vapi.ai/customers",
+        "https://vapi.ai/customers/rest",
+        "https://vapi.ai/platform",
+        "https://vapi.ai/pricing",
+        "https://vapi.ai/privacy",
+        "https://vapi.ai/sales",
+        "https://vapi.ai/terms-of-service"
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "id": "postman-overview-api-platform",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is an API platform",
+      "aliases": [
+        "API platform"
+      ],
+      "source_url": "https://www.postman.com/company/about-postman/",
+      "quote": "Postman is an API platform for building and using APIs.",
+      "status": "verified",
+      "notes": "Defining sentence of the about page."
+    },
+    {
+      "id": "postman-overview-build-and-use-apis",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is for building and using APIs",
+      "aliases": [
+        "building and using APIs",
+        "build and use APIs",
+        "building ... APIs",
+        "build ... APIs"
+      ],
+      "source_url": "https://www.postman.com/company/about-postman/",
+      "quote": "Postman is an API platform for building and using APIs.",
+      "status": "verified",
+      "notes": "Defining sentence of the about page."
+    },
+    {
+      "id": "postman-overview-api-lifecycle",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman covers the whole API lifecycle",
+      "aliases": [
+        "API lifecycle"
+      ],
+      "source_url": "https://www.postman.com/company/about-postman/",
+      "quote": "Postman simplifies each step of the API lifecycle and streamlines collaboration so you can create better APIs—faster.",
+      "status": "verified",
+      "notes": "Second sentence of the about page. The enterprise page says: 'Run the entire API lifecycle on one platform'."
+    },
+    {
+      "id": "postman-overview-collaboration",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Teams collaborate on APIs in Postman",
+      "aliases": [
+        "collaboration",
+        "collaborate",
+        "collaborating",
+        "collaborative"
+      ],
+      "source_url": "https://www.postman.com/company/about-postman/",
+      "quote": "Postman simplifies each step of the API lifecycle and streamlines collaboration so you can create better APIs—faster.",
+      "status": "verified",
+      "notes": "Second sentence of the about page."
+    },
+    {
+      "id": "postman-overview-design",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is used to design APIs",
+      "aliases": [
+        "design ... APIs",
+        "designing ... APIs",
+        "API design"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page. Each step of the list is a claim of its own."
+    },
+    {
+      "id": "postman-overview-test",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is used to test APIs",
+      "aliases": [
+        "test ... APIs",
+        "testing ... APIs",
+        "API testing"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page. Each step of the list is a claim of its own."
+    },
+    {
+      "id": "postman-overview-document",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is used to document APIs",
+      "aliases": [
+        "document ... APIs",
+        "documenting ... APIs",
+        "API documentation"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page. Each step of the list is a claim of its own."
+    },
+    {
+      "id": "postman-overview-monitor",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is used to monitor APIs",
+      "aliases": [
+        "monitor ... APIs",
+        "monitoring ... APIs",
+        "API monitoring"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page. Each step of the list is a claim of its own."
+    },
+    {
+      "id": "postman-overview-govern",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is used to govern APIs",
+      "aliases": [
+        "govern ... APIs",
+        "governing ... APIs",
+        "API governance"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page. Each step of the list is a claim of its own."
+    },
+    {
+      "id": "postman-overview-one-system",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "All steps take place in one connected system",
+      "aliases": [
+        "one connected system",
+        "one shared workspace",
+        "one platform",
+        "one workspace"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+      "status": "verified",
+      "notes": "Description on the product page, which also says 'one shared workspace'. The enterprise page says 'on one platform'."
+    },
+    {
+      "id": "postman-overview-ai-native",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman is an AI-native platform",
+      "aliases": [
+        "AI-native"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Postman is the AI-native platform for API engineering.",
+      "status": "verified",
+      "notes": "First sentence of the product page."
+    },
+    {
+      "id": "postman-overview-agents",
+      "company_domain": "postman.com",
+      "category": "company_overview",
+      "value": "Postman lets AI agents work with APIs",
+      "aliases": [
+        "AI agents",
+        "coding agents",
+        "agents ... APIs"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "It gives agents the skills, context, and security to work with your APIs",
+      "status": "verified",
+      "notes": "From the answer to 'What is Postman?' on the product page."
+    },
+    {
+      "id": "postman-audience-developers",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "Developers",
+      "aliases": [
+        "software developers",
+        "API developers"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman",
+      "status": "verified",
+      "notes": "From 'Who uses Postman and what they use it for' on the product page."
+    },
+    {
+      "id": "postman-audience-qa-engineers",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "QA engineers",
+      "aliases": [
+        "QA",
+        "QA teams"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman",
+      "status": "verified",
+      "notes": "From 'Who uses Postman and what they use it for' on the product page."
+    },
+    {
+      "id": "postman-audience-api-and-platform-teams",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "API and platform teams",
+      "aliases": [
+        "platform and API teams",
+        "API teams",
+        "platform teams"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman",
+      "status": "verified",
+      "notes": "From 'Who uses Postman and what they use it for' on the product page. The company names both in one breath, so they are one segment."
+    },
+    {
+      "id": "postman-audience-security-and-governance-teams",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "Security and governance teams",
+      "aliases": [
+        "governance and security teams",
+        "security teams",
+        "governance teams"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman",
+      "status": "verified",
+      "notes": "From 'Who uses Postman and what they use it for' on the product page. One segment, as the company names it."
+    },
+    {
+      "id": "postman-audience-individuals",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "Individuals",
+      "aliases": [
+        "individual developers",
+        "individual users"
+      ],
+      "source_url": "https://www.postman.com/pricing/",
+      "quote": "Clear plans for individuals, teams, and enterprises",
+      "status": "verified",
+      "notes": "Headline of the pricing page. Two plans are 'for individuals'."
+    },
+    {
+      "id": "postman-audience-enterprises",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "Enterprises",
+      "aliases": [
+        "enterprise",
+        "large enterprises",
+        "enterprise companies"
+      ],
+      "source_url": "https://www.postman.com/pricing/",
+      "quote": "Clear plans for individuals, teams, and enterprises",
+      "status": "verified",
+      "notes": "Headline of the pricing page. There is an enterprise plan and an enterprise page."
+    },
+    {
+      "id": "postman-audience-teams-building-apis",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "Teams building and shipping APIs",
+      "aliases": [
+        "teams building and shipping APIs together",
+        "teams building APIs",
+        "teams that build APIs"
+      ],
+      "source_url": "https://www.postman.com/pricing/",
+      "quote": "For teams building and shipping APIs together",
+      "status": "verified",
+      "notes": "Description of the Team plan on the pricing page."
+    },
+    {
+      "id": "postman-audience-ai-agents",
+      "company_domain": "postman.com",
+      "category": "target_audience",
+      "value": "AI agents",
+      "aliases": [
+        "agents",
+        "coding agents"
+      ],
+      "source_url": "https://www.postman.com/product/",
+      "quote": "Yes, and agents are who Postman is built for.",
+      "status": "pending",
+      "notes": "The product page says so, but it is undecided whether software counts as an audience."
+    },
+    {
+      "id": "postman-email-info",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "info@postman.com",
+      "source_url": "https://www.postman.com/company/contact-us/",
+      "quote": "info@postman.com",
+      "status": "verified",
+      "notes": "General address on the contact page and the about page."
+    },
+    {
+      "id": "postman-email-info-jp",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "info-jp@postman.com",
+      "source_url": "https://www.postman.com/company/contact-us/",
+      "quote": "info-jp@postman.com",
+      "status": "verified",
+      "notes": "Address of the office in Japan, on the contact page and the about page."
+    },
+    {
+      "id": "postman-email-help",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "help@postman.com",
+      "source_url": "https://www.postman.com/company/contact-sales/",
+      "quote": "email help@postman.com",
+      "status": "verified",
+      "notes": "Customer support, named on the sales page and in the privacy policy."
+    },
+    {
+      "id": "postman-email-security",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "security@postman.com",
+      "source_url": "https://www.postman.com/security/",
+      "quote": "security@postman.com to report potentially abusive behavior or malicious activity involving Postman accounts or resources",
+      "status": "verified",
+      "notes": "Security contact on the security page, also in the site's security.txt."
+    },
+    {
+      "id": "postman-email-privacy",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "privacy@postman.com",
+      "source_url": "https://privacy.postman.com/policies",
+      "quote": "privacy@postman.com",
+      "status": "verified",
+      "notes": "Privacy contact in the privacy policy. The policy also names an external data protection officer, whose address is left out."
+    },
+    {
+      "id": "postman-email-accommodations",
+      "company_domain": "postman.com",
+      "category": "contact_email",
+      "value": "accommodations@postman.com",
+      "source_url": "https://www.postman.com/company/careers/",
+      "quote": "If you have a disability or special need that requires accommodations during the hiring process, please let us know early by emailing us here",
+      "status": "verified",
+      "notes": "Only for applicants. The address is not visible as text; it is the target of the link 'here'."
+    },
+    {
+      "id": "postman-leader-abhinav-asthana",
+      "company_domain": "postman.com",
+      "category": "leader_name",
+      "value": "Abhinav Asthana",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Abhinav Asthana CEO/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page calls Abhinav Asthana 'Postman's CEO and co-founder'."
+    },
+    {
+      "id": "postman-leader-ankit-sobti",
+      "company_domain": "postman.com",
+      "category": "leader_name",
+      "value": "Ankit Sobti",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Ankit Sobti CTO/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page names Ankit Sobti as one of the founders."
+    },
+    {
+      "id": "postman-leader-abhijit-kane",
+      "company_domain": "postman.com",
+      "category": "leader_name",
+      "value": "Abhijit Kane",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Abhijit Kane Product Architect/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page names Abhijit Kane as one of the founders."
+    },
+    {
+      "id": "postman-leader-kin-lane",
+      "company_domain": "postman.com",
+      "category": "leader_name",
+      "value": "Kin Lane",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Postman’s Chief Evangelist Kin Lane Releases New Book on the API-First Transformation",
+      "status": "pending",
+      "notes": "Only in a headline of 5 December 2022. No current page confirms that this is still so."
+    },
+    {
+      "id": "postman-title-abhinav-asthana",
+      "company_domain": "postman.com",
+      "category": "leader_title",
+      "person": "Abhinav Asthana",
+      "value": "CEO/Co-Founder",
+      "aliases": [
+        "CEO and Co-Founder",
+        "CEO & Co-Founder",
+        "Co-Founder and CEO",
+        "Co-Founder & CEO",
+        "Co-Founder/CEO",
+        "CEO",
+        "Chief Executive Officer and Co-Founder",
+        "Chief Executive Officer & Co-Founder",
+        "Chief Executive Officer/Co-Founder",
+        "Co-Founder and Chief Executive Officer",
+        "Co-Founder & Chief Executive Officer",
+        "Co-Founder/Chief Executive Officer",
+        "Chief Executive Officer"
+      ],
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Abhinav Asthana CEO/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page calls Abhinav Asthana 'Postman's CEO and co-founder'."
+    },
+    {
+      "id": "postman-title-ankit-sobti",
+      "company_domain": "postman.com",
+      "category": "leader_title",
+      "person": "Ankit Sobti",
+      "value": "CTO/Co-Founder",
+      "aliases": [
+        "CTO and Co-Founder",
+        "CTO & Co-Founder",
+        "Co-Founder and CTO",
+        "Co-Founder & CTO",
+        "Co-Founder/CTO",
+        "CTO",
+        "Chief Technology Officer and Co-Founder",
+        "Chief Technology Officer & Co-Founder",
+        "Chief Technology Officer/Co-Founder",
+        "Co-Founder and Chief Technology Officer",
+        "Co-Founder & Chief Technology Officer",
+        "Co-Founder/Chief Technology Officer",
+        "Chief Technology Officer"
+      ],
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Ankit Sobti CTO/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page names Ankit Sobti as one of the founders."
+    },
+    {
+      "id": "postman-title-abhijit-kane",
+      "company_domain": "postman.com",
+      "category": "leader_title",
+      "person": "Abhijit Kane",
+      "value": "Product Architect/Co-Founder",
+      "aliases": [
+        "Product Architect and Co-Founder",
+        "Product Architect & Co-Founder",
+        "Co-Founder and Product Architect",
+        "Co-Founder & Product Architect",
+        "Co-Founder/Product Architect",
+        "Product Architect"
+      ],
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Abhijit Kane Product Architect/Co-Founder",
+      "status": "verified",
+      "notes": "Media page, in the present tense. The about page names Abhijit Kane as one of the founders."
+    },
+    {
+      "id": "postman-title-kin-lane",
+      "company_domain": "postman.com",
+      "category": "leader_title",
+      "person": "Kin Lane",
+      "value": "Chief Evangelist",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Postman’s Chief Evangelist Kin Lane Releases New Book on the API-First Transformation",
+      "status": "pending",
+      "notes": "Only in a headline of 5 December 2022. No current page confirms that this is still so."
+    },
+    {
+      "id": "postman-linkedin-abhinav-asthana",
+      "company_domain": "postman.com",
+      "category": "linkedin_profile",
+      "person": "Abhinav Asthana",
+      "value": "https://www.linkedin.com/in/abhinavasthana",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Connect with Abhinav on LinkedIn",
+      "status": "verified",
+      "notes": "The media page links to this profile below the biography. The profile itself was not opened."
+    },
+    {
+      "id": "postman-linkedin-ankit-sobti",
+      "company_domain": "postman.com",
+      "category": "linkedin_profile",
+      "person": "Ankit Sobti",
+      "value": "https://www.linkedin.com/in/ankit-sobti",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Connect with Ankit on LinkedIn",
+      "status": "verified",
+      "notes": "The media page links to this profile below the biography. The profile itself was not opened."
+    },
+    {
+      "id": "postman-linkedin-abhijit-kane",
+      "company_domain": "postman.com",
+      "category": "linkedin_profile",
+      "person": "Abhijit Kane",
+      "value": "https://www.linkedin.com/in/abhijitkane",
+      "source_url": "https://www.postman.com/company/press-media/",
+      "quote": "Connect with Abhijit on LinkedIn",
+      "status": "verified",
+      "notes": "The media page links to this profile below the biography. The profile itself was not opened. The page uses the country site in.linkedin.com, which shows the same profile."
+    },
+    {
+      "id": "supabase-overview-postgres-development-platform",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase is the Postgres development platform",
+      "aliases": [
+        "Postgres development platform",
+        "Postgres developer platform",
+        "Postgres platform"
+      ],
+      "source_url": "https://supabase.com/careers",
+      "quote": "Supabase is the Postgres development platform, built by developers for developers.",
+      "status": "verified",
+      "notes": "Answer to 'What is Supabase' on the careers page, and the title of the homepage."
+    },
+    {
+      "id": "supabase-overview-by-developers",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase is built by developers for developers",
+      "aliases": [
+        "built by developers",
+        "by developers for developers"
+      ],
+      "source_url": "https://supabase.com/careers",
+      "quote": "Supabase is the Postgres development platform, built by developers for developers.",
+      "status": "verified",
+      "notes": "Answer to 'What is Supabase' on the careers page."
+    },
+    {
+      "id": "supabase-overview-postgres-database",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Every project starts with a Postgres database",
+      "aliases": [
+        "Postgres database",
+        "PostgreSQL database"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage."
+    },
+    {
+      "id": "supabase-overview-authentication",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase provides authentication",
+      "aliases": [
+        "authentication",
+        "auth"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage. Each product of the list is a claim of its own."
+    },
+    {
+      "id": "supabase-overview-data-apis",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase provides instant data APIs",
+      "aliases": [
+        "data APIs",
+        "instant APIs",
+        "REST APIs",
+        "RESTful APIs"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage. Further down: 'Instant ready-to-use REST APIs'."
+    },
+    {
+      "id": "supabase-overview-edge-functions",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase runs edge functions",
+      "aliases": [
+        "edge functions",
+        "functions",
+        "serverless functions"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage. Its meta description calls them 'Functions'."
+    },
+    {
+      "id": "supabase-overview-realtime",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase synchronises data in real time",
+      "aliases": [
+        "realtime",
+        "realtime data",
+        "real-time data",
+        "real-time"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage."
+    },
+    {
+      "id": "supabase-overview-storage",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase stores files",
+      "aliases": [
+        "storage",
+        "file storage"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage. Further down: 'Store, organize, and serve large files'."
+    },
+    {
+      "id": "supabase-overview-vector-embeddings",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase stores vector embeddings",
+      "aliases": [
+        "vector embeddings",
+        "vector"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+      "status": "verified",
+      "notes": "First statement of the homepage."
+    },
+    {
+      "id": "supabase-overview-production-grade",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase is for building production-grade applications",
+      "aliases": [
+        "build production-grade applications",
+        "building production-grade applications",
+        "production-grade applications",
+        "production-ready applications"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Build production-grade applications with a Postgres database",
+      "status": "verified",
+      "notes": "Meta description of the homepage; it is not visible on the page itself."
+    },
+    {
+      "id": "supabase-overview-open-source",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase is open source",
+      "aliases": [
+        "open source"
+      ],
+      "source_url": "https://supabase.com/",
+      "quote": "Open source from day one Supabase is built in the open",
+      "status": "verified",
+      "notes": "Section of the homepage. The careers page says 'open source company'."
+    },
+    {
+      "id": "supabase-overview-firebase-alternative",
+      "company_domain": "supabase.com",
+      "category": "company_overview",
+      "value": "Supabase is an alternative to Firebase",
+      "aliases": [
+        "Firebase alternative",
+        "alternative to Firebase"
+      ],
+      "source_url": "https://supabase.com/solutions/hackathon",
+      "quote": "Supabase is the Postgres developer platform and Firebase alternative that developers everywhere love and trust.",
+      "status": "pending",
+      "notes": "Stated on the page for hackathons, but no longer on the homepage or the careers page. It is undecided whether an overview should have it."
+    },
+    {
+      "id": "supabase-audience-developers",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Developers",
+      "aliases": [
+        "software developers"
+      ],
+      "source_url": "https://supabase.com/solutions/developers",
+      "quote": "Supabase for Developers",
+      "status": "verified",
+      "notes": "Title of a page made for this group. The careers page says 'built by developers for developers'."
+    },
+    {
+      "id": "supabase-audience-beginner-developers",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Beginner developers",
+      "aliases": [
+        "beginners",
+        "new developers"
+      ],
+      "source_url": "https://supabase.com/solutions/beginners",
+      "quote": "Supabase for Beginner Developers",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-postgres-developers",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Postgres developers",
+      "aliases": [
+        "PostgreSQL developers",
+        "Postgres devs"
+      ],
+      "source_url": "https://supabase.com/solutions/postgres-developers",
+      "quote": "Supabase for Postgres Developers",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-ai-builders",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "AI builders",
+      "source_url": "https://supabase.com/solutions/ai-builders",
+      "quote": "Supabase for AI Builders",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-vibe-coders",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Vibe coders",
+      "source_url": "https://supabase.com/solutions/vibe-coders",
+      "quote": "Supabase for Vibe Coders",
+      "status": "verified",
+      "notes": "Title of a page made for this group. The words are only in the title of the browser tab."
+    },
+    {
+      "id": "supabase-audience-startups",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Startups",
+      "aliases": [
+        "startup",
+        "new startup",
+        "new startups"
+      ],
+      "source_url": "https://supabase.com/solutions/startups",
+      "quote": "Supabase is for Startups",
+      "status": "verified",
+      "notes": "Title of a page made for this group. The company page says 'from a new startup to even large growing companies'."
+    },
+    {
+      "id": "supabase-audience-agencies",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Agencies",
+      "aliases": [
+        "development agencies"
+      ],
+      "source_url": "https://supabase.com/solutions/agencies",
+      "quote": "Supabase for Agencies",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-enterprises",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Enterprises",
+      "aliases": [
+        "enterprise",
+        "large enterprises",
+        "enterprise companies"
+      ],
+      "source_url": "https://supabase.com/solutions/enterprise",
+      "quote": "Leading enterprises use Supabase to build faster, better, and more scalable products.",
+      "status": "verified",
+      "notes": "First sentence of the page made for this group."
+    },
+    {
+      "id": "supabase-audience-b2b-saas",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "B2B SaaS companies",
+      "aliases": [
+        "B2B SaaS teams",
+        "B2B SaaS"
+      ],
+      "source_url": "https://supabase.com/solutions/b2b-saas",
+      "quote": "Supabase gives B2B SaaS teams the tools to build, launch, and scale modern applications without backend complexity.",
+      "status": "verified",
+      "notes": "First sentence of the page made for this group."
+    },
+    {
+      "id": "supabase-audience-financial-services",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Financial services companies",
+      "aliases": [
+        "financial services",
+        "FinServ"
+      ],
+      "source_url": "https://supabase.com/solutions/finserv",
+      "quote": "Supabase for Financial Services",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-healthcare",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Healthcare companies",
+      "aliases": [
+        "healthcare",
+        "healthcare organizations"
+      ],
+      "source_url": "https://supabase.com/solutions/healthcare",
+      "quote": "Supabase for Healthcare",
+      "status": "verified",
+      "notes": "Title of a page made for this group."
+    },
+    {
+      "id": "supabase-audience-hackathons",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Hackathon participants",
+      "aliases": [
+        "hackathon contestants",
+        "hackathon teams",
+        "hackathons"
+      ],
+      "source_url": "https://supabase.com/solutions/hackathon",
+      "quote": "Supabase for Hackathons",
+      "status": "verified",
+      "notes": "Title of a page made for this group. The site's menu calls the group 'Hackathon Contestants'."
+    },
+    {
+      "id": "supabase-audience-large-growing-companies",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Large growing companies",
+      "aliases": [
+        "growing companies",
+        "fast-growing companies"
+      ],
+      "source_url": "https://supabase.com/company",
+      "quote": "Build using Supabase for any size project—from a new startup to even large growing companies",
+      "status": "verified",
+      "notes": "Meta description of the company page; it is not visible on the page itself. The homepage says 'Trusted by fast-growing companies worldwide'."
+    },
+    {
+      "id": "supabase-audience-no-code-builders",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "No-code builders",
+      "aliases": [
+        "no-code"
+      ],
+      "source_url": "https://supabase.com/solutions/no-code",
+      "quote": "You don’t need to be a developer to build something incredible.",
+      "status": "pending",
+      "notes": "The site's menu calls the page 'No Code', but the page does not name the group."
+    },
+    {
+      "id": "supabase-audience-innovation-teams",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "Innovation teams",
+      "source_url": "https://supabase.com/solutions/innovation-teams",
+      "status": "pending",
+      "notes": "Only a label in the site's menu. The page speaks of enterprises and their teams."
+    },
+    {
+      "id": "supabase-audience-ai-agents",
+      "company_domain": "supabase.com",
+      "category": "target_audience",
+      "value": "AI agents",
+      "aliases": [
+        "agents"
+      ],
+      "source_url": "https://supabase.com/solutions/agents",
+      "quote": "Supabase for Agents",
+      "status": "pending",
+      "notes": "The site has a page for them, but it is undecided whether software counts as an audience."
+    },
+    {
+      "id": "supabase-email-legal",
+      "company_domain": "supabase.com",
+      "category": "contact_email",
+      "value": "legal@supabase.com",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "legal@supabase.com For general legal inquiries.",
+      "status": "verified",
+      "notes": "Contact page."
+    },
+    {
+      "id": "supabase-email-privacy",
+      "company_domain": "supabase.com",
+      "category": "contact_email",
+      "value": "privacy@supabase.com",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "privacy@supabase.com For questions about personal data",
+      "status": "verified",
+      "notes": "Contact page, also in the privacy policy."
+    },
+    {
+      "id": "supabase-email-abuse",
+      "company_domain": "supabase.com",
+      "category": "contact_email",
+      "value": "abuse@supabase.com",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "abuse@supabase.com To report suspected violations of our Acceptable Use Policy",
+      "status": "verified",
+      "notes": "Contact page."
+    },
+    {
+      "id": "supabase-email-security",
+      "company_domain": "supabase.com",
+      "category": "contact_email",
+      "value": "security@supabase.com",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "security@supabase.com To responsibly disclose potential security vulnerabilities",
+      "status": "verified",
+      "notes": "Contact page."
+    },
+    {
+      "id": "supabase-email-help-events",
+      "company_domain": "supabase.com",
+      "category": "contact_email",
+      "value": "help-events@supabase.com",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "help-events@supabase.com For hackathon or event sponsorship requests.",
+      "status": "verified",
+      "notes": "Contact page."
+    },
+    {
+      "id": "supabase-leader-paul-copplestone",
+      "company_domain": "supabase.com",
+      "category": "leader_name",
+      "value": "Paul Copplestone",
+      "source_url": "https://supabase.com/blog/supabase-series-f",
+      "quote": "Paul Copplestone CEO and Co-Founder",
+      "status": "verified",
+      "notes": "Author line of the funding announcement of 4 June 2026."
+    },
+    {
+      "id": "supabase-leader-ant-wilson",
+      "company_domain": "supabase.com",
+      "category": "leader_name",
+      "value": "Ant Wilson",
+      "source_url": "https://supabase.com/blog/who-we-hire",
+      "quote": "Ant Wilson CTO and Co-Founder",
+      "status": "verified",
+      "notes": "Author line of a post of 9 December 2022, as the site shows it today. The site's humans.txt still lists Ant Wilson in the team."
+    },
+    {
+      "id": "supabase-leader-tracy-lane",
+      "company_domain": "supabase.com",
+      "category": "leader_name",
+      "value": "Tracy Lane",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "Tracy Lane, General Counsel of Supabase, Inc., serves in that role",
+      "status": "verified",
+      "notes": "Named on the contact page as the contact for formal complaints."
+    },
+    {
+      "id": "supabase-title-paul-copplestone",
+      "company_domain": "supabase.com",
+      "category": "leader_title",
+      "person": "Paul Copplestone",
+      "value": "CEO and Co-Founder",
+      "aliases": [
+        "CEO & Co-Founder",
+        "CEO/Co-Founder",
+        "Co-Founder and CEO",
+        "Co-Founder & CEO",
+        "Co-Founder/CEO",
+        "CEO",
+        "Chief Executive Officer and Co-Founder",
+        "Chief Executive Officer & Co-Founder",
+        "Chief Executive Officer/Co-Founder",
+        "Co-Founder and Chief Executive Officer",
+        "Co-Founder & Chief Executive Officer",
+        "Co-Founder/Chief Executive Officer",
+        "Chief Executive Officer"
+      ],
+      "source_url": "https://supabase.com/blog/supabase-series-f",
+      "quote": "Paul Copplestone CEO and Co-Founder",
+      "status": "verified",
+      "notes": "Author line of the funding announcement of 4 June 2026."
+    },
+    {
+      "id": "supabase-title-ant-wilson",
+      "company_domain": "supabase.com",
+      "category": "leader_title",
+      "person": "Ant Wilson",
+      "value": "CTO and Co-Founder",
+      "aliases": [
+        "CTO & Co-Founder",
+        "CTO/Co-Founder",
+        "Co-Founder and CTO",
+        "Co-Founder & CTO",
+        "Co-Founder/CTO",
+        "CTO",
+        "Chief Technology Officer and Co-Founder",
+        "Chief Technology Officer & Co-Founder",
+        "Chief Technology Officer/Co-Founder",
+        "Co-Founder and Chief Technology Officer",
+        "Co-Founder & Chief Technology Officer",
+        "Co-Founder/Chief Technology Officer",
+        "Chief Technology Officer"
+      ],
+      "source_url": "https://supabase.com/blog/who-we-hire",
+      "quote": "Ant Wilson CTO and Co-Founder",
+      "status": "verified",
+      "notes": "Author line of a post of 9 December 2022, as the site shows it today. The site's humans.txt still lists Ant Wilson in the team."
+    },
+    {
+      "id": "supabase-title-tracy-lane",
+      "company_domain": "supabase.com",
+      "category": "leader_title",
+      "person": "Tracy Lane",
+      "value": "General Counsel",
+      "source_url": "https://supabase.com/contact-us",
+      "quote": "Tracy Lane, General Counsel of Supabase, Inc., serves in that role",
+      "status": "verified",
+      "notes": "Named on the contact page as the contact for formal complaints."
+    },
+    {
+      "id": "supabase-linkedin-paul-copplestone",
+      "company_domain": "supabase.com",
+      "category": "linkedin_profile",
+      "person": "Paul Copplestone",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "supabase-linkedin-ant-wilson",
+      "company_domain": "supabase.com",
+      "category": "linkedin_profile",
+      "person": "Ant Wilson",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "supabase-linkedin-tracy-lane",
+      "company_domain": "supabase.com",
+      "category": "linkedin_profile",
+      "person": "Tracy Lane",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "vapi-overview-platform-for-developers",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi is a platform for developers",
+      "aliases": [
+        "platform for developers"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "The platform for developers creating conversational voice AI.",
+      "status": "verified",
+      "notes": "Meta description of the homepage; it is not visible on the page itself."
+    },
+    {
+      "id": "vapi-overview-voice-ai-agents",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi is for building voice AI agents",
+      "aliases": [
+        "voice agents",
+        "voice AI agents",
+        "AI voice agents",
+        "conversational voice AI",
+        "creating conversational voice AI",
+        "voice AI"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Build, deploy, and improve voice agents as fast as you ship.",
+      "status": "verified",
+      "notes": "Headline section of the homepage. Its title says 'Build Advanced Voice AI Agents', its meta description 'conversational voice AI'."
+    },
+    {
+      "id": "vapi-overview-one-platform",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi is one platform for all voice agents",
+      "aliases": [
+        "one platform",
+        "unified platform",
+        "single platform"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "One platform for all your voice agents.",
+      "status": "verified",
+      "notes": "Headline section of the homepage, under 'Unified Platform'."
+    },
+    {
+      "id": "vapi-overview-orchestration",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi provides orchestration",
+      "aliases": [
+        "orchestration",
+        "orchestrates",
+        "orchestrating"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Orchestration, real-time monitoring, and enterprise-grade configurability built for scale.",
+      "status": "verified",
+      "notes": "Headline section of the homepage. Each part of the list is a claim of its own."
+    },
+    {
+      "id": "vapi-overview-real-time-monitoring",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi provides real-time monitoring",
+      "aliases": [
+        "real-time monitoring",
+        "monitoring ... in real time"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Orchestration, real-time monitoring, and enterprise-grade configurability built for scale.",
+      "status": "verified",
+      "notes": "Headline section of the homepage."
+    },
+    {
+      "id": "vapi-overview-configurability",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Voice agents can be configured in detail",
+      "aliases": [
+        "configurability",
+        "configurable"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Orchestration, real-time monitoring, and enterprise-grade configurability built for scale.",
+      "status": "verified",
+      "notes": "Headline section of the homepage."
+    },
+    {
+      "id": "vapi-overview-build-test-deploy",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Voice agents are built, tested and deployed with Vapi",
+      "aliases": [
+        "build, test, and deploy",
+        "building, testing, and deploying",
+        "build ... deploy",
+        "building ... deploying"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Build, test, and deploy in minutes.",
+      "status": "verified",
+      "notes": "Headline section of the homepage."
+    },
+    {
+      "id": "vapi-overview-infrastructure",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi runs the infrastructure",
+      "aliases": [
+        "handles the infrastructure",
+        "handling the infrastructure",
+        "manages the infrastructure",
+        "infrastructure"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Vapi handles the infrastructure so you can go from prompt to production fast.",
+      "status": "verified",
+      "notes": "Headline section of the homepage."
+    },
+    {
+      "id": "vapi-overview-telephony",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Vapi connects voice agents to telephony",
+      "aliases": [
+        "telephony"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Configure everything from voice and conversation flow, to telephony and integrations.",
+      "status": "verified",
+      "notes": "Headline section of the homepage."
+    },
+    {
+      "id": "vapi-overview-api",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Every capability is available through an API",
+      "aliases": [
+        "REST API",
+        "API-native",
+        "API access"
+      ],
+      "source_url": "https://vapi.ai/platform",
+      "quote": "Every capability is accessible via REST API.",
+      "status": "verified",
+      "notes": "Platform page. The homepage says 'API-native by design'."
+    },
+    {
+      "id": "vapi-overview-own-models",
+      "company_domain": "vapi.ai",
+      "category": "company_overview",
+      "value": "Customers bring their own models or choose managed ones",
+      "aliases": [
+        "bring your own model",
+        "own model",
+        "own models",
+        "200+ models"
+      ],
+      "source_url": "https://vapi.ai/platform",
+      "quote": "Bring your own model, or choose from our managed list of 200+ models and integrations.",
+      "status": "verified",
+      "notes": "Platform page."
+    },
+    {
+      "id": "vapi-audience-developers",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Developers",
+      "aliases": [
+        "software developers",
+        "engineers"
+      ],
+      "source_url": "https://vapi.ai/platform",
+      "quote": "Built for developers, ready for business.",
+      "status": "verified",
+      "notes": "Headline of the platform page, which also calls the group 'engineers'."
+    },
+    {
+      "id": "vapi-audience-builders",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Builders",
+      "source_url": "https://vapi.ai/platform",
+      "quote": "Deep control and flexibility for all builders",
+      "status": "verified",
+      "notes": "Platform page. The homepage says 'Voice agents for builders'."
+    },
+    {
+      "id": "vapi-audience-early-teams",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Early teams",
+      "aliases": [
+        "early-stage teams"
+      ],
+      "source_url": "https://vapi.ai/pricing",
+      "quote": "For builders & early teams",
+      "status": "verified",
+      "notes": "Description of the Core package on the pricing page."
+    },
+    {
+      "id": "vapi-audience-scaling-teams",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Scaling teams",
+      "aliases": [
+        "scaling teams in production"
+      ],
+      "source_url": "https://vapi.ai/pricing",
+      "quote": "For scaling teams in production",
+      "status": "verified",
+      "notes": "Description of the Pro package on the pricing page."
+    },
+    {
+      "id": "vapi-audience-small-businesses",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Small businesses",
+      "aliases": [
+        "small business"
+      ],
+      "source_url": "https://vapi.ai/customers",
+      "quote": "From small businesses to global enterprises, Vapi enables organizations of all kinds to speak human to their customers",
+      "status": "verified",
+      "notes": "Headline of the customers page."
+    },
+    {
+      "id": "vapi-audience-enterprises",
+      "company_domain": "vapi.ai",
+      "category": "target_audience",
+      "value": "Enterprises",
+      "aliases": [
+        "enterprise",
+        "global enterprises",
+        "large enterprises"
+      ],
+      "source_url": "https://vapi.ai/",
+      "quote": "Built for Enterprises",
+      "status": "verified",
+      "notes": "Section of the homepage. The customers page says 'global enterprises', which is the same group."
+    },
+    {
+      "id": "vapi-email-support",
+      "company_domain": "vapi.ai",
+      "category": "contact_email",
+      "value": "support@vapi.ai",
+      "source_url": "https://docs.vapi.ai/support",
+      "quote": "Contact support at support@vapi.ai",
+      "status": "verified",
+      "notes": "Support page, also in the terms of service."
+    },
+    {
+      "id": "vapi-email-team",
+      "company_domain": "vapi.ai",
+      "category": "contact_email",
+      "value": "team@vapi.ai",
+      "source_url": "https://vapi.ai/brand",
+      "quote": "For questions about usage, partnership, or press, please contact us at team@vapi.ai",
+      "status": "verified",
+      "notes": "Brand page."
+    },
+    {
+      "id": "vapi-email-infosec",
+      "company_domain": "vapi.ai",
+      "category": "contact_email",
+      "value": "infosec@vapi.ai",
+      "source_url": "https://security.vapi.ai/",
+      "quote": "infosec@vapi.ai",
+      "status": "verified",
+      "notes": "Security contact in the trust center."
+    },
+    {
+      "id": "vapi-email-privacy",
+      "company_domain": "vapi.ai",
+      "category": "contact_email",
+      "value": "privacy@vapi.ai",
+      "source_url": "https://security.vapi.ai/",
+      "quote": "privacy@vapi.ai",
+      "status": "verified",
+      "notes": "Privacy contact in the trust center."
+    },
+    {
+      "id": "vapi-leader-jordan-dearsley",
+      "company_domain": "vapi.ai",
+      "category": "leader_name",
+      "value": "Jordan Dearsley",
+      "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+      "quote": "Jordan Dearsley, Founder & CEO, Vapi",
+      "status": "verified",
+      "notes": "List of speakers in the conference post of 16 September 2026. A later post says 'Our CEO, Jordan Dearsley'."
+    },
+    {
+      "id": "vapi-leader-nikhil-gupta",
+      "company_domain": "vapi.ai",
+      "category": "leader_name",
+      "value": "Nikhil Gupta",
+      "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+      "quote": "Nikhil Gupta, Founder & CTO, Vapi",
+      "status": "verified",
+      "notes": "List of speakers in the conference post of 16 September 2026. A later post says 'Vapi Co-Founder and CTO Nikhil Gupta', so both forms are accepted."
+    },
+    {
+      "id": "vapi-leader-jayson-noland",
+      "company_domain": "vapi.ai",
+      "category": "leader_name",
+      "value": "Jayson Noland",
+      "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+      "quote": "Vapi is proud to welcome Jayson Noland as its Chief Financial Officer.",
+      "status": "verified",
+      "notes": "Announcement of 2 July 2026."
+    },
+    {
+      "id": "vapi-leader-jeff-liu",
+      "company_domain": "vapi.ai",
+      "category": "leader_name",
+      "value": "Jeff Liu",
+      "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+      "quote": "Vapi is excited to welcome Jeff Liu as its SVP of Engineering.",
+      "status": "verified",
+      "notes": "Announcement of 20 October 2026."
+    },
+    {
+      "id": "vapi-leader-nathalie-criou",
+      "company_domain": "vapi.ai",
+      "category": "leader_name",
+      "value": "Nathalie Criou",
+      "source_url": "https://vapi.ai/blog/meet-nathalie-criou",
+      "quote": "Nathalie Criou joined Vapi as VP of Product.",
+      "status": "verified",
+      "notes": "Announcement of 6 August 2026."
+    },
+    {
+      "id": "vapi-title-jordan-dearsley",
+      "company_domain": "vapi.ai",
+      "category": "leader_title",
+      "person": "Jordan Dearsley",
+      "value": "Founder & CEO",
+      "aliases": [
+        "CEO and Co-Founder",
+        "CEO & Co-Founder",
+        "CEO/Co-Founder",
+        "Co-Founder and CEO",
+        "Co-Founder & CEO",
+        "Co-Founder/CEO",
+        "CEO",
+        "Chief Executive Officer and Co-Founder",
+        "Chief Executive Officer & Co-Founder",
+        "Chief Executive Officer/Co-Founder",
+        "Co-Founder and Chief Executive Officer",
+        "Co-Founder & Chief Executive Officer",
+        "Co-Founder/Chief Executive Officer",
+        "Chief Executive Officer",
+        "Founder and CEO",
+        "CEO & Founder",
+        "CEO and Founder"
+      ],
+      "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+      "quote": "Jordan Dearsley, Founder & CEO, Vapi",
+      "status": "verified",
+      "notes": "List of speakers in the conference post of 16 September 2026. A later post says 'Our CEO, Jordan Dearsley'."
+    },
+    {
+      "id": "vapi-title-nikhil-gupta",
+      "company_domain": "vapi.ai",
+      "category": "leader_title",
+      "person": "Nikhil Gupta",
+      "value": "Founder & CTO",
+      "aliases": [
+        "CTO and Co-Founder",
+        "CTO & Co-Founder",
+        "CTO/Co-Founder",
+        "Co-Founder and CTO",
+        "Co-Founder & CTO",
+        "Co-Founder/CTO",
+        "CTO",
+        "Chief Technology Officer and Co-Founder",
+        "Chief Technology Officer & Co-Founder",
+        "Chief Technology Officer/Co-Founder",
+        "Co-Founder and Chief Technology Officer",
+        "Co-Founder & Chief Technology Officer",
+        "Co-Founder/Chief Technology Officer",
+        "Chief Technology Officer",
+        "Founder and CTO",
+        "CTO & Founder",
+        "CTO and Founder"
+      ],
+      "source_url": "https://vapi.ai/blog/the-frontier-voice-ai-summit-is-back-heres-whos-coming",
+      "quote": "Nikhil Gupta, Founder & CTO, Vapi",
+      "status": "verified",
+      "notes": "List of speakers in the conference post of 16 September 2026. A later post says 'Vapi Co-Founder and CTO Nikhil Gupta', so both forms are accepted."
+    },
+    {
+      "id": "vapi-title-jayson-noland",
+      "company_domain": "vapi.ai",
+      "category": "leader_title",
+      "person": "Jayson Noland",
+      "value": "Chief Financial Officer",
+      "aliases": [
+        "CFO"
+      ],
+      "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+      "quote": "Vapi is proud to welcome Jayson Noland as its Chief Financial Officer.",
+      "status": "verified",
+      "notes": "Announcement of 2 July 2026."
+    },
+    {
+      "id": "vapi-title-jeff-liu",
+      "company_domain": "vapi.ai",
+      "category": "leader_title",
+      "person": "Jeff Liu",
+      "value": "SVP of Engineering",
+      "aliases": [
+        "Senior Vice President of Engineering",
+        "SVP Engineering"
+      ],
+      "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+      "quote": "Vapi is excited to welcome Jeff Liu as its SVP of Engineering.",
+      "status": "verified",
+      "notes": "Announcement of 20 October 2026."
+    },
+    {
+      "id": "vapi-title-nathalie-criou",
+      "company_domain": "vapi.ai",
+      "category": "leader_title",
+      "person": "Nathalie Criou",
+      "value": "VP of Product",
+      "aliases": [
+        "Vice President of Product",
+        "VP Product"
+      ],
+      "source_url": "https://vapi.ai/blog/meet-nathalie-criou",
+      "quote": "Nathalie Criou joined Vapi as VP of Product.",
+      "status": "verified",
+      "notes": "Announcement of 6 August 2026."
+    },
+    {
+      "id": "vapi-linkedin-jordan-dearsley",
+      "company_domain": "vapi.ai",
+      "category": "linkedin_profile",
+      "person": "Jordan Dearsley",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "vapi-linkedin-nikhil-gupta",
+      "company_domain": "vapi.ai",
+      "category": "linkedin_profile",
+      "person": "Nikhil Gupta",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "vapi-linkedin-jayson-noland",
+      "company_domain": "vapi.ai",
+      "category": "linkedin_profile",
+      "person": "Jayson Noland",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "vapi-linkedin-jeff-liu",
+      "company_domain": "vapi.ai",
+      "category": "linkedin_profile",
+      "person": "Jeff Liu",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    },
+    {
+      "id": "vapi-linkedin-nathalie-criou",
+      "company_domain": "vapi.ai",
+      "category": "linkedin_profile",
+      "person": "Nathalie Criou",
+      "value": null,
+      "status": "unavailable",
+      "notes": "None of the pages checked links to a personal LinkedIn profile."
+    }
+  ]
+}

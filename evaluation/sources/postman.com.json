@@ -1,0 +1,235 @@
+{
+ "company_domain": "postman.com",
+ "pages": [
+  {
+   "url": "https://privacy.postman.com/policies",
+   "captured_on": "2026-12-29",
+   "looked_for": "038ce00202f283fa",
+   "quotations": [
+    {
+     "text": "privacy@postman.com",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/company/about-postman/",
+   "captured_on": "2026-12-29",
+   "looked_for": "ce829963375d41db",
+   "quotations": [
+    {
+     "text": "Postman is an API platform for building and using APIs.",
+     "place": "text"
+    },
+    {
+     "text": "Postman simplifies each step of the API lifecycle and streamlines collaboration so you can create better APIs—faster.",
+     "place": "text"
+    },
+    {
+     "text": "The Postman API Platform delivers high productivity for developers, great quality for APIs, and airtight governance for organizations across the world.",
+     "place": "text"
+    },
+    {
+     "text": "info@postman.com",
+     "place": "text"
+    },
+    {
+     "text": "info-jp@postman.com",
+     "place": "text"
+    },
+    {
+     "text": "Postman started simply as a side project to solve a specific problem: Abhinav Asthana, Postman's CEO and co-founder, set out to create a tool that would simplify the API testing process.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/company/careers/",
+   "captured_on": "2026-12-29",
+   "looked_for": "3f935478f447eda4",
+   "quotations": [
+    {
+     "text": "If you have a disability or special need that requires accommodations during the hiring process, please let us know early by emailing us here",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": [
+    {
+     "text": "here",
+     "url": "mailto:accommodations@postman.com"
+    }
+   ]
+  },
+  {
+   "url": "https://www.postman.com/company/contact-sales/",
+   "captured_on": "2026-12-29",
+   "looked_for": "dccd51a309e1eba4",
+   "quotations": [
+    {
+     "text": "email help@postman.com",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/company/contact-us/",
+   "captured_on": "2026-12-29",
+   "looked_for": "99e3d190ac686bc7",
+   "quotations": [
+    {
+     "text": "info@postman.com",
+     "place": "text"
+    },
+    {
+     "text": "info-jp@postman.com",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/company/press-media/",
+   "captured_on": "2026-12-29",
+   "looked_for": "d66bee0baa9ba2d6",
+   "quotations": [
+    {
+     "text": "Abhinav Asthana\nCEO/Co-Founder",
+     "place": "text"
+    },
+    {
+     "text": "Ankit Sobti\nCTO/Co-Founder",
+     "place": "text"
+    },
+    {
+     "text": "Abhijit Kane\nProduct Architect/Co-Founder",
+     "place": "text"
+    },
+    {
+     "text": "Connect with Abhinav on LinkedIn",
+     "place": "text"
+    },
+    {
+     "text": "Connect with Ankit on LinkedIn",
+     "place": "text"
+    },
+    {
+     "text": "Connect with Abhijit on LinkedIn",
+     "place": "text"
+    },
+    {
+     "text": "This shortcoming spurred Ankit to help found Postman Inc.",
+     "place": "text"
+    },
+    {
+     "text": "During this time, usage of the Postman app exploded, and Abhijit joined Abhinav and Ankit in creating Postman Inc.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": [
+    {
+     "text": "Connect with Abhinav on LinkedIn →",
+     "url": "https://www.linkedin.com/in/abhinavasthana"
+    },
+    {
+     "text": "Connect with Ankit on LinkedIn →",
+     "url": "https://www.linkedin.com/in/ankit-sobti"
+    },
+    {
+     "text": "Connect with Abhijit on LinkedIn →",
+     "url": "https://in.linkedin.com/in/abhijitkane"
+    }
+   ]
+  },
+  {
+   "url": "https://www.postman.com/customer-stories",
+   "captured_on": "2026-12-29",
+   "looked_for": "060c2746a0babba8",
+   "quotations": [
+    {
+     "text": "Learn why 50 million developers and 500,000 companies rely on Postman.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/pricing/",
+   "captured_on": "2026-12-29",
+   "looked_for": "755fdd008e1d72bd",
+   "quotations": [
+    {
+     "text": "Clear plans for individuals, teams, and enterprises",
+     "place": "text"
+    },
+    {
+     "text": "For teams building and shipping APIs together",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/product/",
+   "captured_on": "2026-12-29",
+   "looked_for": "419f1c94ae81343d",
+   "quotations": [
+    {
+     "text": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+     "place": "text"
+    },
+    {
+     "text": "Postman is the AI-native platform for API engineering.",
+     "place": "text"
+    },
+    {
+     "text": "It gives agents the skills, context, and security to work with your APIs",
+     "place": "text"
+    },
+    {
+     "text": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman",
+     "place": "text"
+    },
+    {
+     "text": "Free is for individuals building and testing APIs.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://www.postman.com/security/",
+   "captured_on": "2026-12-29",
+   "looked_for": "3ce5b6d136b961c3",
+   "quotations": [
+    {
+     "text": "security@postman.com to report potentially abusive behavior or malicious activity involving Postman accounts or resources",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  }
+ ]
+}

@@ -1,0 +1,339 @@
+{
+ "company_domain": "supabase.com",
+ "pages": [
+  {
+   "url": "https://supabase.com/",
+   "captured_on": "2026-12-29",
+   "looked_for": "df0382b8277886dc",
+   "quotations": [
+    {
+     "text": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+     "place": "text"
+    },
+    {
+     "text": "Open source from day one\nSupabase is built in the open",
+     "place": "text"
+    },
+    {
+     "text": "Build production-grade applications with a Postgres database, Authentication, instant APIs, Realtime, Functions, Storage and Vector embeddings",
+     "place": "description"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Developers",
+    "Beginners",
+    "Postgres Devs",
+    "AI Builders",
+    "Vibe Coders",
+    "Startups",
+    "Agencies",
+    "Enterprise",
+    "B2B SaaS",
+    "FinServ",
+    "Healthcare",
+    "Hackathon Contestants"
+   ],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/blog/supabase-series-f",
+   "captured_on": "2026-12-29",
+   "looked_for": "79408e5379cfdc18",
+   "quotations": [
+    {
+     "text": "Paul CopplestoneCEO and Co-Founder",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/blog/who-we-hire",
+   "captured_on": "2026-12-29",
+   "looked_for": "ab996ee8a1564205",
+   "quotations": [
+    {
+     "text": "Ant WilsonCTO and Co-Founder",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/careers",
+   "captured_on": "2026-12-29",
+   "looked_for": "d1b60cd526652655",
+   "quotations": [
+    {
+     "text": "Supabase is the Postgres development platform, built by developers for developers.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Developers",
+    "Beginners",
+    "Postgres Devs",
+    "AI Builders",
+    "Vibe Coders",
+    "Startups",
+    "Agencies",
+    "Enterprise",
+    "B2B SaaS",
+    "FinServ",
+    "Healthcare",
+    "Hackathon Contestants"
+   ],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/company",
+   "captured_on": "2026-12-29",
+   "looked_for": "484108d52572d0b1",
+   "quotations": [
+    {
+     "text": "Build using Supabase for any size project—from a new startup to even large growing companies",
+     "place": "description"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Developers",
+    "Beginners",
+    "Postgres Devs",
+    "AI Builders",
+    "Vibe Coders",
+    "Startups",
+    "Agencies",
+    "Enterprise",
+    "B2B SaaS",
+    "FinServ",
+    "Healthcare",
+    "Hackathon Contestants",
+    "Supabase with Paul Copplestone",
+    "Ant Wilson on Supabase"
+   ],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/contact-us",
+   "captured_on": "2026-12-29",
+   "looked_for": "2f4406cc559e31d2",
+   "quotations": [
+    {
+     "text": "legal@supabase.com\nFor general legal inquiries.",
+     "place": "text"
+    },
+    {
+     "text": "help-events@supabase.com\nFor hackathon or event sponsorship requests.",
+     "place": "text"
+    },
+    {
+     "text": "privacy@supabase.com\nFor questions about personal data, data subject rights requests, GDPR/CCPA inquiries, or how Supabase processes personal information",
+     "place": "text"
+    },
+    {
+     "text": "abuse@supabase.com\nTo report suspected violations of our Acceptable Use Policy, including spam, phishing, malware, or unlawful activity involving Supabase services",
+     "place": "text"
+    },
+    {
+     "text": "security@supabase.com\nTo responsibly disclose potential security vulnerabilities or report suspected security incidents involving Supabase infrastructure or services",
+     "place": "text"
+    },
+    {
+     "text": "In jurisdictions that require the designation of a Grievance Officer or similar compliance contact, Tracy Lane, General Counsel of Supabase, Inc., serves in that role.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Developers",
+    "Beginners",
+    "Postgres Devs",
+    "AI Builders",
+    "Vibe Coders",
+    "Startups",
+    "Agencies",
+    "Enterprise",
+    "B2B SaaS",
+    "FinServ",
+    "Healthcare",
+    "Hackathon Contestants"
+   ],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/agencies",
+   "captured_on": "2026-12-29",
+   "looked_for": "41cb05f0252f3aab",
+   "quotations": [
+    {
+     "text": "Supabase for Agencies",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/ai-builders",
+   "captured_on": "2026-12-29",
+   "looked_for": "1624dde88087bfb5",
+   "quotations": [
+    {
+     "text": "Supabase for AI Builders",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/b2b-saas",
+   "captured_on": "2026-12-29",
+   "looked_for": "948b3a54c3302b66",
+   "quotations": [
+    {
+     "text": "Supabase gives B2B SaaS teams the tools to build, launch, and scale modern applications without backend complexity.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/beginners",
+   "captured_on": "2026-12-29",
+   "looked_for": "1e2639f01de54c0f",
+   "quotations": [
+    {
+     "text": "Supabase for Beginner Developers",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/developers",
+   "captured_on": "2026-12-29",
+   "looked_for": "caf40626b881f29a",
+   "quotations": [
+    {
+     "text": "Supabase for Developers",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/enterprise",
+   "captured_on": "2026-12-29",
+   "looked_for": "76457593f94e3b53",
+   "quotations": [
+    {
+     "text": "Leading enterprises use Supabase to build faster, better, and more scalable products.",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/finserv",
+   "captured_on": "2026-12-29",
+   "looked_for": "bd76ca72b4822d18",
+   "quotations": [
+    {
+     "text": "Supabase for Financial Services",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/hackathon",
+   "captured_on": "2026-12-29",
+   "looked_for": "4ef5e8dc0c502e44",
+   "quotations": [
+    {
+     "text": "Supabase for Hackathons",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/healthcare",
+   "captured_on": "2026-12-29",
+   "looked_for": "0f05f11caf4bb4e7",
+   "quotations": [
+    {
+     "text": "Supabase for Healthcare",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/postgres-developers",
+   "captured_on": "2026-12-29",
+   "looked_for": "b00a561a570be056",
+   "quotations": [
+    {
+     "text": "Supabase for Postgres Developers",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/startups",
+   "captured_on": "2026-12-29",
+   "looked_for": "a3d35a1fb545ddb9",
+   "quotations": [
+    {
+     "text": "Supabase is for Startups",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  },
+  {
+   "url": "https://supabase.com/solutions/vibe-coders",
+   "captured_on": "2026-12-29",
+   "looked_for": "d8cd75d941fcc221",
+   "quotations": [
+    {
+     "text": "Supabase for Vibe Coders",
+     "place": "title"
+    }
+   ],
+   "not_found": [],
+   "mentions": [],
+   "links": []
+  }
+ ]
+}

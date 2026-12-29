@@ -1,0 +1,23 @@
+{
+  "note": "Taken from output/metrics.json of the run that made output/output.json. That file is not committed, because the rest of it describes one computer: timings and token counts.",
+  "companies": [
+    {
+      "website_url": "https://postman.com/",
+      "claims": {
+        "rejected": 2
+      }
+    },
+    {
+      "website_url": "https://supabase.com/",
+      "claims": {
+        "rejected": 2
+      }
+    },
+    {
+      "website_url": "https://vapi.ai/",
+      "claims": {
+        "rejected": 3
+      }
+    }
+  ]
+}
