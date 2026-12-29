@@ -1,0 +1,20 @@
+# Direct dependencies only, pinned for reproducible installs (Python 3.11+).
+
+# Crawling and content extraction
+playwright==1.66.1
+beautifulsoup4==4.15.0
+trafilatura==2.4.0
+protego==0.7.0  # robots.txt rules; the standard library's parser is incomplete
+
+# Schemas and configuration
+pydantic==2.14.4
+email-validator==2.4.0  # Required by pydantic.EmailStr
+pydantic-settings==2.16.4
+python-dotenv==1.2.5
+
+# HTTP and retries
+httpx==0.29.0
+tenacity==9.2.1
+
+# Testing
+pytest==9.2.0

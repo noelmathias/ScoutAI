@@ -1,0 +1,495 @@
+[
+  {
+    "website_url": "https://postman.com/",
+    "company_overview": {
+      "status": "found",
+      "data": {
+        "summary": "Postman is an API platform for building and using APIs. It helps teams design, test, document, monitor, and govern APIs in one connected system.",
+        "evidence": [
+          {
+            "source_url": "https://www.postman.com/company/about-postman",
+            "quote": "Postman is an API platform for building and using APIs"
+          },
+          {
+            "source_url": "https://www.postman.com/product",
+            "quote": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system."
+          }
+        ]
+      }
+    },
+    "target_audience": {
+      "status": "found",
+      "data": [
+        {
+          "segment": "Developers",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product",
+              "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman"
+            },
+            {
+              "source_url": "https://www.postman.com/company/about-postman",
+              "quote": "The Postman API Platform delivers high productivity for developers, great quality for APIs, and airtight governance for organizations across the world."
+            },
+            {
+              "source_url": "https://www.postman.com/customer-stories",
+              "quote": "Learn why 50 million developers and 500,000 companies rely on Postman."
+            }
+          ]
+        },
+        {
+          "segment": "QA engineers",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product",
+              "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman"
+            }
+          ]
+        },
+        {
+          "segment": "API and platform teams",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product",
+              "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman"
+            }
+          ]
+        },
+        {
+          "segment": "Security and governance teams",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product",
+              "quote": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman"
+            }
+          ]
+        },
+        {
+          "segment": "Individuals",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/pricing",
+              "quote": "Clear plans for individuals, teams, and enterprises"
+            },
+            {
+              "source_url": "https://www.postman.com/product",
+              "quote": "Free is for individuals building and testing APIs."
+            }
+          ]
+        },
+        {
+          "segment": "Enterprises",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/pricing",
+              "quote": "Clear plans for individuals, teams, and enterprises"
+            }
+          ]
+        }
+      ]
+    },
+    "contact_points": {
+      "status": "found",
+      "data": [
+        {
+          "email": "info@postman.com",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/about-postman",
+              "quote": "info@postman.com"
+            }
+          ]
+        },
+        {
+          "email": "info-jp@postman.com",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/about-postman",
+              "quote": "info-jp@postman.com"
+            }
+          ]
+        },
+        {
+          "email": "help@postman.com",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/contact-sales",
+              "quote": "email help@postman.com"
+            }
+          ]
+        }
+      ]
+    },
+    "leadership": {
+      "status": "found",
+      "data": [
+        {
+          "name": "Abhinav Asthana",
+          "role": "CEO and co-founder",
+          "linkedin_url": "https://www.linkedin.com/in/abhinavasthana",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/about-postman",
+              "quote": "Postman started simply as a side project to solve a specific problem: Abhinav Asthana, Postman's CEO and co-founder, set out to create a tool that would simplify the API testing process."
+            }
+          ]
+        },
+        {
+          "name": "Ankit Sobti",
+          "role": "CTO/Co-Founder",
+          "linkedin_url": "https://www.linkedin.com/in/ankit-sobti",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media",
+              "quote": "Ankit Sobti CTO/Co-Founder"
+            },
+            {
+              "source_url": "https://www.postman.com/company/press-media",
+              "quote": "This shortcoming spurred Ankit to help found Postman Inc."
+            }
+          ]
+        },
+        {
+          "name": "Abhijit Kane",
+          "role": "Product Architect/Co-Founder",
+          "linkedin_url": "https://www.linkedin.com/in/abhijitkane",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media",
+              "quote": "Abhijit Kane Product Architect/Co-Founder"
+            },
+            {
+              "source_url": "https://www.postman.com/company/press-media",
+              "quote": "During this time, usage of the Postman app exploded, and Abhijit joined Abhinav and Ankit in creating Postman Inc."
+            }
+          ]
+        }
+      ]
+    },
+    "confidence_score": 0.89,
+    "confidence_basis": {
+      "evidence_coverage": 1.0,
+      "validation_pass_rate": 0.88,
+      "field_coverage": 1.0,
+      "source_coverage": 1.0,
+      "crawl_coverage": 1.0,
+      "candidate_coverage": 1.0
+    },
+    "crawl_metadata": {
+      "processing_status": "completed",
+      "pages_visited": [
+        "https://www.postman.com/",
+        "https://www.postman.com/company/about-postman",
+        "https://www.postman.com/company/contact-us",
+        "https://www.postman.com/pricing",
+        "https://www.postman.com/product",
+        "https://www.postman.com/customer-stories",
+        "https://www.postman.com/company/press-media",
+        "https://www.postman.com/company/contact-sales"
+      ],
+      "successful_pages": [
+        "https://www.postman.com/",
+        "https://www.postman.com/company/about-postman",
+        "https://www.postman.com/company/contact-us",
+        "https://www.postman.com/pricing",
+        "https://www.postman.com/product",
+        "https://www.postman.com/customer-stories",
+        "https://www.postman.com/company/press-media",
+        "https://www.postman.com/company/contact-sales"
+      ]
+    }
+  },
+  {
+    "website_url": "https://supabase.com/",
+    "company_overview": {
+      "status": "found",
+      "data": {
+        "summary": "Supabase is a platform for building production-grade applications with a Postgres database, Authentication, instant APIs, Realtime, Functions, Storage and Vector embeddings. It provides a Postgres development platform built by developers for developers.",
+        "evidence": [
+          {
+            "source_url": "https://supabase.com/",
+            "quote": "Build production-grade applications with a Postgres database, Authentication, instant APIs, Realtime, Functions, Storage and Vector embeddings"
+          },
+          {
+            "source_url": "https://supabase.com/careers",
+            "quote": "Supabase is the Postgres development platform, built by developers for developers"
+          }
+        ]
+      }
+    },
+    "target_audience": {
+      "status": "found",
+      "data": [
+        {
+          "segment": "Developers",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/careers",
+              "quote": "Supabase is the Postgres development platform, built by developers for developers"
+            }
+          ]
+        },
+        {
+          "segment": "New startup",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/company",
+              "quote": "Build using Supabase for any size project—from a new startup to even large growing companies"
+            }
+          ]
+        },
+        {
+          "segment": "Large growing companies",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/company",
+              "quote": "Build using Supabase for any size project—from a new startup to even large growing companies"
+            }
+          ]
+        }
+      ]
+    },
+    "contact_points": {
+      "status": "found",
+      "data": [
+        {
+          "email": "legal@supabase.com",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "legal@supabase.com For general legal inquiries"
+            }
+          ]
+        },
+        {
+          "email": "privacy@supabase.com",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "privacy@supabase.com For questions about personal data, data subject rights requests, GDPR/CCPA inquiries, or how Supabase processes personal information"
+            }
+          ]
+        },
+        {
+          "email": "abuse@supabase.com",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "abuse@supabase.com To report suspected violations of our Acceptable Use Policy, including spam, phishing, malware, or unlawful activity involving Supabase services"
+            }
+          ]
+        },
+        {
+          "email": "security@supabase.com",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "security@supabase.com To responsibly disclose potential security vulnerabilities or report suspected security incidents involving Supabase infrastructure or services"
+            }
+          ]
+        },
+        {
+          "email": "help-events@supabase.com",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "help-events@supabase.com For hackathon or event sponsorship requests"
+            }
+          ]
+        }
+      ]
+    },
+    "leadership": {
+      "status": "found",
+      "data": [
+        {
+          "name": "Tracy Lane",
+          "role": "General Counsel",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "quote": "In jurisdictions that require the designation of a Grievance Officer or similar compliance contact, Tracy Lane, General Counsel of Supabase, Inc., serves in that role."
+            }
+          ]
+        }
+      ]
+    },
+    "confidence_score": 0.88,
+    "confidence_basis": {
+      "evidence_coverage": 1.0,
+      "validation_pass_rate": 0.86,
+      "field_coverage": 1.0,
+      "source_coverage": 1.0,
+      "crawl_coverage": 1.0,
+      "candidate_coverage": 1.0
+    },
+    "crawl_metadata": {
+      "processing_status": "completed",
+      "pages_visited": [
+        "https://supabase.com/",
+        "https://supabase.com/company",
+        "https://supabase.com/contact-us",
+        "https://supabase.com/pricing",
+        "https://supabase.com/features",
+        "https://supabase.com/customers",
+        "https://forms.supabase.com/enterprise",
+        "https://supabase.com/careers"
+      ],
+      "successful_pages": [
+        "https://supabase.com/",
+        "https://supabase.com/company",
+        "https://supabase.com/contact-us",
+        "https://supabase.com/pricing",
+        "https://supabase.com/features",
+        "https://supabase.com/customers",
+        "https://forms.supabase.com/enterprise",
+        "https://supabase.com/careers"
+      ]
+    }
+  },
+  {
+    "website_url": "https://vapi.ai/",
+    "company_overview": {
+      "status": "found",
+      "data": {
+        "summary": "Vapi is a platform for developers creating conversational voice AI. It offers a unified platform for all voice agents with orchestration and real-time monitoring.",
+        "evidence": [
+          {
+            "source_url": "https://vapi.ai/",
+            "quote": "The platform for developers creating conversational voice AI."
+          },
+          {
+            "source_url": "https://vapi.ai/",
+            "quote": "Orchestration, real-time monitoring, and enterprise-grade configurability built for scale."
+          },
+          {
+            "source_url": "https://vapi.ai/",
+            "quote": "One platform for all your voice agents."
+          }
+        ]
+      }
+    },
+    "target_audience": {
+      "status": "found",
+      "data": [
+        {
+          "segment": "Enterprises",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/",
+              "quote": "Built for Enterprises"
+            },
+            {
+              "source_url": "https://vapi.ai/customers",
+              "quote": "From small businesses to global enterprises, Vapi enables organizations of all kinds to speak human to their customers"
+            }
+          ]
+        },
+        {
+          "segment": "Builders",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "quote": "For builders & early teams"
+            },
+            {
+              "source_url": "https://vapi.ai/platform",
+              "quote": "Deep control and flexibility for all builders"
+            }
+          ]
+        },
+        {
+          "segment": "Scaling teams",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "quote": "For scaling teams in production"
+            }
+          ]
+        },
+        {
+          "segment": "Developers",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/platform",
+              "quote": "Built for developers, ready for business"
+            },
+            {
+              "source_url": "https://vapi.ai/",
+              "quote": "The platform for developers creating conversational voice AI."
+            }
+          ]
+        },
+        {
+          "segment": "Small businesses",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/customers",
+              "quote": "From small businesses to global enterprises"
+            }
+          ]
+        },
+        {
+          "segment": "Global enterprises",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/customers",
+              "quote": "From small businesses to global enterprises"
+            }
+          ]
+        }
+      ]
+    },
+    "contact_points": {
+      "status": "found",
+      "data": [
+        {
+          "email": "support@vapi.ai",
+          "evidence": [
+            {
+              "source_url": "https://docs.vapi.ai/support",
+              "quote": "Contact support at support@vapi.ai"
+            }
+          ]
+        }
+      ]
+    },
+    "leadership": {
+      "status": "not_found",
+      "data": []
+    },
+    "confidence_score": 0.73,
+    "confidence_basis": {
+      "evidence_coverage": 1.0,
+      "validation_pass_rate": 0.75,
+      "field_coverage": 0.88,
+      "source_coverage": 1.0,
+      "crawl_coverage": 1.0,
+      "candidate_coverage": 1.0
+    },
+    "crawl_metadata": {
+      "processing_status": "completed",
+      "pages_visited": [
+        "https://vapi.ai/",
+        "https://vapi.ai/pricing",
+        "https://vapi.ai/platform",
+        "https://docs.vapi.ai/support",
+        "https://vapi.ai/customers",
+        "https://vapi.ai/sales",
+        "https://vapi.ai/careers",
+        "https://vapi.ai/customers/rest"
+      ],
+      "successful_pages": [
+        "https://vapi.ai/",
+        "https://vapi.ai/pricing",
+        "https://vapi.ai/platform",
+        "https://docs.vapi.ai/support",
+        "https://vapi.ai/customers",
+        "https://vapi.ai/sales",
+        "https://vapi.ai/careers",
+        "https://vapi.ai/customers/rest"
+      ]
+    }
+  }
+]

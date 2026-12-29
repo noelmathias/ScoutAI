@@ -1,0 +1,609 @@
+"""Result validation: what the LLM claims, checked against the pages themselves.
+
+The LLM proposes, this module decides. A claim becomes a fact only if
+
+1. it cites a source that was really sent,
+2. its quotation is on that page word for word, ignoring white space only, and
+3. the quotation supports the claim. Each kind of claim has its own rules below.
+
+The rules are deterministic and prefer losing a true claim over keeping a false one.
+Rejected claims are kept with the reason, for the metrics and for a second attempt.
+
+``score_confidence`` calculates the confidence score from the same measurements.
+"""
+
+import re
+from collections.abc import Callable, Hashable, Iterable, Sequence
+from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import chain
+from typing import TypeVar
+
+from pydantic import ValidationError
+
+from app.candidates import Group, find_groups
+from app.highlights import OWN_STAFF, PAPERWORK, is_customer_story
+from app.leadership import NotConfirmed, find_statement
+from app.pagetext import ADDRESSES_READER, PageText, Source, plain, sentences, words_pattern
+from app.passages import EMAIL, fingerprint
+from app.schemas import (
+    AudienceClaim,
+    AudienceSegment,
+    Claim,
+    CompanyDocument,
+    CompanyOverview,
+    ConfidenceBasis,
+    ContactClaim,
+    ContactPoint,
+    CrawlMetadata,
+    EmailMention,
+    Evidence,
+    ExtractedClaims,
+    ExtractedFacts,
+    LeaderClaim,
+    ProfileMention,
+    SectionStatus,
+    SentenceClaim,
+    TeamMember,
+)
+from app.urls import brand_name, brand_pattern, site_domain
+
+MIN_QUOTE_WORDS = 3
+MIN_MOVED_QUOTE_WORDS = 5  # Shorter ones may be on another page by coincidence.
+MAX_QUOTE_CHARS = 500
+MIN_SEGMENT_SUPPORT = 0.6  # Share of an audience segment's words that its quotation has.
+MIN_SENTENCE_SUPPORT = 0.5  # The same for an overview sentence, which may paraphrase.
+MAX_SEGMENT_EVIDENCE = 3
+MIN_FOUND_SUPPORT = 0.75  # The same for a quotation that the program had to look for.
+
+C = TypeVar("C", bound=Claim)
+F = TypeVar("F")
+
+# --- Reports -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Rejection:
+    """A claim that was not accepted, or a detail that was removed from one."""
+
+    section: str
+    claim: str
+    reason: str
+
+
+@dataclass(slots=True)
+class ValidationReport:
+    """The confirmed facts, and how many claims it took to get them."""
+
+    facts: ExtractedFacts
+    claims: int = 0
+    quotations_verified: int = 0  # On the cited page. Every claim has one quotation.
+    sources_corrected: int = 0  # Quotations that are on another page than the cited one.
+    claims_supported: int = 0
+    added_by_program: int = 0  # Contact addresses that the LLM left out.
+    rejections: list[Rejection] = field(default_factory=list)
+
+    def has_rejections(self, section: str) -> bool:
+        return any(rejection.section == section for rejection in self.rejections)
+
+    def merge(self, later: "ValidationReport") -> "ValidationReport":
+        """Add what a later answer found, and add up the counts.
+
+        Claims rejected the first time still count, so a second attempt cannot hide
+        that the first one was wrong.
+        """
+        mine, theirs = self.facts, later.facts
+        return ValidationReport(
+            facts=ExtractedFacts(
+                company_overview=mine.company_overview or theirs.company_overview,
+                target_audience=_distinct_groups(mine.target_audience + theirs.target_audience),
+                contact_points=mine.contact_points or theirs.contact_points,
+                leadership=_distinct_people(mine.leadership + theirs.leadership),
+            ),
+            claims=self.claims + later.claims,
+            quotations_verified=self.quotations_verified + later.quotations_verified,
+            sources_corrected=self.sources_corrected + later.sources_corrected,
+            claims_supported=self.claims_supported + later.claims_supported,
+            added_by_program=self.added_by_program,
+            rejections=[*self.rejections, *later.rejections],
+        )
+
+
+# --- Validation --------------------------------------------------------------
+
+
+def validate_claims(
+    claims: ExtractedClaims, document: CompanyDocument, sources: Sequence[Source]
+) -> ValidationReport:
+    """Turn the claims that hold up into facts, and record why the others do not."""
+    return _Validator(document, sources).run(claims)
+
+
+class _Validator:
+    def __init__(self, document: CompanyDocument, sources: Sequence[Source]) -> None:
+        self._document = document
+        self._pages = {source.id: PageText(source) for source in sources}
+        self._domain = site_domain(str(document.website_url))
+        self._brand = brand_pattern(self._domain)
+        self._report = ValidationReport(
+            ExtractedFacts(
+                company_overview=None, target_audience=[], contact_points=[], leadership=[]
+            )
+        )
+
+    def run(self, claims: ExtractedClaims) -> ValidationReport:
+        overview = self._check("company_overview", claims.company_overview, self._sentence)
+        groups = [single for claim in claims.target_audience for single in _split_groups(claim)]
+        audience = self._check("target_audience", groups, self._segment)
+        contacts = self._check("contact_points", claims.contact_points, self._contact)
+        leaders = self._check("leadership", claims.leadership, self._leader)
+        self._report.facts = ExtractedFacts(
+            company_overview=self._overview(overview),
+            target_audience=_distinct_groups(audience),
+            contact_points=self._complete(_distinct(contacts, lambda c: c.email)),
+            leadership=_distinct_people(leaders),
+        )
+        return self._report
+
+    def _check(
+        self, section: str, claims: Iterable[C], rule: Callable[[C, PageText, str], F]
+    ) -> list[F]:
+        """Apply the rule of a section to its claims, and count the results."""
+        facts = []
+        for claim in claims:
+            self._report.claims += 1
+            try:
+                page, quote = self._find_quotation(claim)
+                fact = rule(claim, page, quote)
+            except NotConfirmed as exc:
+                self._reject(section, claim, str(exc))
+            except ValidationError as exc:
+                self._reject(section, claim, exc.errors()[0]["msg"])
+            else:
+                self._report.claims_supported += 1
+                facts.append(fact)
+        return facts
+
+    def _reject(self, section: str, claim: Claim, reason: str) -> None:
+        values = claim.model_dump(exclude={"source_id", "quote", "linkedin_url"}).values()
+        self._report.rejections.append(
+            Rejection(section, plain(", ".join(values))[:MAX_QUOTE_CHARS], reason)
+        )
+
+    def _find_quotation(self, claim: Claim) -> tuple[PageText, str]:
+        """Look the quotation up in the page that the claim cites.
+
+        The model sometimes copies a sentence exactly, but mixes up the page numbers.
+        The source is corrected then. It still counts as a mistake in the score.
+        """
+        page = self._pages.get(claim.source_id)
+        if page is None:
+            raise NotConfirmed("cites a source that does not exist")
+        quote = plain(claim.quote)
+        if len(quote) > MAX_QUOTE_CHARS:
+            raise NotConfirmed("the quotation is too long")
+        length = len(re.findall(r"\w+", quote))
+        if length < MIN_QUOTE_WORDS:
+            raise NotConfirmed("the quotation is too short to prove anything")
+        if page.contains(quote):
+            self._report.quotations_verified += 1
+            return page, quote
+        others = [other for other in self._pages.values() if other.contains(quote)]
+        if not others or length < MIN_MOVED_QUOTE_WORDS:
+            raise NotConfirmed("the quotation is not on the cited page")
+        self._report.sources_corrected += 1
+        return others[0], quote
+
+    # --- Overview and audience -----------------------------------------------
+
+    def _sentence(
+        self, claim: SentenceClaim, page: PageText, quote: str
+    ) -> tuple[str, list[Evidence]]:
+        """Check that a sentence says what its quotation says, and adds no details.
+
+        Sentences are free text, so this cannot prove them true. It does catch names that
+        the pages never mention, numbers that the quotation does not have, and sentences
+        about something else.
+        """
+        sentence = plain(claim.sentence)
+        if ADDRESSES_READER.search(sentence):
+            raise NotConfirmed('it says "you" or "we" instead of describing the company')
+        without_brand = re.sub(self._brand, " ", sentence, flags=re.IGNORECASE)
+        names = re.findall(r"(?<=\s)[A-Z]\w+", without_brand)
+        unknown = [name for name in names if not self._is_on_pages(name)]
+        if unknown:
+            raise NotConfirmed(f"the pages do not mention {', '.join(unknown)}")
+        stems = _key_stems(without_brand)
+        quotes = [quote]
+        if _support(stems, quote) < MIN_SENTENCE_SUPPORT or page.is_testimonial(quote):
+            page, quotes = self._find_better_quotation(stems, page)
+        if not set(_NUMBER.findall(sentence)) <= set(_NUMBER.findall(" ".join(quotes))):
+            raise NotConfirmed("the quotation does not have the same numbers")
+        if sentence[-1] not in ".!?":
+            sentence += "."
+        return sentence, [Evidence(source_url=page.url, quote=text) for text in quotes]
+
+    def _find_better_quotation(
+        self, stems: set[str], cited: PageText
+    ) -> tuple[PageText, list[str]]:
+        """Find a passage that says what the LLM wrote, if it quoted the wrong one.
+
+        The passage must match more closely than one that the LLM chose itself. It may
+        need its heading: "One calendar for clinics" / "Reminders and online booking".
+        """
+        pages = [cited, *(page for page in self._pages.values() if page is not cited)]
+        passages = [
+            (page, quotes)
+            for page in pages
+            for text, heading in page.statements_with_headings()
+            for sentence in sentences(text)
+            if len(sentence) <= MAX_QUOTE_CHARS
+            for quotes in ([sentence], [sentence, heading])
+            if quotes[-1]
+        ]
+        support, best = 0.0, (cited, [""])
+        for page, quotes in passages:
+            # The heading must add something, or the sentence alone is the better proof.
+            if (found := _support(stems, " ".join(quotes))) > support:
+                support, best = found, (page, quotes)
+        if support < MIN_FOUND_SUPPORT:
+            raise NotConfirmed("the quotation does not say this, nor does the company elsewhere")
+        return best
+
+    def _is_on_pages(self, name: str) -> bool:
+        pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+        return any(pattern.search(text) for page in self._pages.values() for text in page.texts)
+
+    def _overview(self, parts: list[tuple[str, list[Evidence]]]) -> CompanyOverview | None:
+        if len(parts) != 2:
+            return None  # With one sentence missing, there is no two-sentence summary.
+        texts, evidence = zip(*parts, strict=True)
+        try:
+            return CompanyOverview(
+                summary=" ".join(texts),
+                evidence=_distinct(chain.from_iterable(evidence), lambda e: e.quote),
+            )
+        except ValidationError as exc:
+            self._report.rejections.append(
+                Rejection("company_overview", " ".join(texts), exc.errors()[0]["msg"])
+            )
+            return None
+
+    def _segment(self, claim: AudienceClaim, page: PageText, quote: str) -> AudienceSegment:
+        """Check that the quotation itself names the group."""
+        segment = plain(claim.segment)
+        stems = _key_stems(segment)
+        if not stems:
+            raise NotConfirmed("too general to be a segment")
+        reason = None
+        if _support(stems, quote) < MIN_SEGMENT_SUPPORT:
+            reason = "the quotation does not name this group"
+        elif page.is_testimonial(quote):
+            reason = "the quotation is a testimonial, not the company's own words"
+        elif OWN_STAFF.search(quote):
+            reason = "the quotation is about the company's own staff"
+        elif PAPERWORK.search(quote):
+            reason = "the quotation is about a form or a legal text, not the product"
+        elif is_customer_story(quote, self._brand):
+            reason = "the quotation is about a single customer"
+        if reason:
+            page, quote = self._find_audience(segment, page, reason)
+        return AudienceSegment(
+            segment=segment[0].upper() + segment[1:],
+            evidence=[
+                Evidence(source_url=page.url, quote=quote),
+                *self._statements_elsewhere(segment, page),
+            ][:MAX_SEGMENT_EVIDENCE],
+        )
+
+    @cached_property
+    def _groups(self) -> list[Group]:
+        return find_groups(list(self._pages.values()), self._brand)
+
+    def _statements_elsewhere(self, segment: str, cited: PageText) -> list[Evidence]:
+        """Collect what other pages say about the same group.
+
+        Only for a segment that is nothing but the group's name. "Developers in banks" is
+        not proved by a sentence about developers.
+        """
+        return [
+            Evidence(source_url=self._pages[statement.source_id].url, quote=statement.text)
+            for group in self._groups
+            if group.name == segment.lower().replace("-", "")
+            for statement in group.statements
+            if statement.source_id != cited.id
+        ]
+
+    def _find_audience(self, segment: str, cited: PageText, reason: str) -> tuple[PageText, str]:
+        """Find a sentence like "built for developers", if the LLM quoted another one."""
+        made_for = re.compile(
+            r"\b(?:for|(?:used|trusted|loved) by|helps?|enables?|empowers?)\s+(?:[\w-]+\s+)?"
+            + words_pattern(segment)
+            # "For enterprise plan queries" is not about enterprises.
+            + r"(?=[.,;:!?)]|$|\s+(?:and|or|who|that|to|with|in|of|on|at|across|\w+ing)\b)",
+            re.IGNORECASE,
+        )
+        for page in (cited, *(other for other in self._pages.values() if other is not cited)):
+            for text in page.statements():
+                for sentence in sentences(text):
+                    if (
+                        made_for.search(sentence)
+                        and len(sentence) <= MAX_QUOTE_CHARS
+                        and not OWN_STAFF.search(sentence)
+                        and not PAPERWORK.search(sentence)
+                        and not is_customer_story(sentence, self._brand)
+                    ):
+                        return page, sentence
+        raise NotConfirmed(reason)
+
+    # --- Contacts --------------------------------------------------------------
+
+    def _contact(self, claim: ContactClaim, page: PageText, quote: str) -> ContactPoint:
+        """Accept only addresses that the program itself found on the pages."""
+        email = claim.email.strip().lower()
+        if email not in {mention.email for mention in self._document.emails}:
+            raise NotConfirmed("the address was not found on any page")
+        if not self._is_own_address(email):
+            raise NotConfirmed("the address belongs to another organisation")
+        if email not in {found.strip(".-").lower() for found in EMAIL.findall(quote)}:
+            raise NotConfirmed("the quotation does not contain the address")
+        return ContactPoint(email=email, evidence=[Evidence(source_url=page.url, quote=quote)])
+
+    def _is_own_address(self, email: str) -> bool:
+        """Accept the site's own domain, and domains with the company's name."""
+        host = email.rpartition("@")[2]
+        ours, theirs = brand_name(self._domain), brand_name(host)
+        # A longer name, such as acmehq.com. Short names are part of many others.
+        is_variant = len(ours) >= 4 and (theirs.startswith(ours) or theirs.endswith(ours))
+        return host.endswith(f".{self._domain}") or ours == theirs or is_variant
+
+    def _complete(self, contacts: list[ContactPoint]) -> list[ContactPoint]:
+        """Add the company's addresses that the LLM left out.
+
+        They were read from the pages by the program, so no claim is needed.
+        """
+        known = {contact.email for contact in contacts}
+        pages = {page.url: page for page in self._pages.values()}
+        missing = [
+            ContactPoint(
+                email=mention.email,
+                evidence=[
+                    Evidence(
+                        source_url=mention.source_url,
+                        quote=_line_with(mention, pages.get(mention.source_url)),
+                    )
+                ],
+            )
+            for mention in self._document.emails
+            if mention.email not in known and self._is_own_address(mention.email)
+        ]
+        self._report.added_by_program = len(missing)
+        return contacts + missing
+
+    # --- Leadership ------------------------------------------------------------
+
+    def _leader(self, claim: LeaderClaim, page: PageText, quote: str) -> TeamMember:
+        """Find proof that the person works here, on the cited page or another one.
+
+        The evidence is the page's own statement, rather than whatever was quoted.
+        """
+        name, role = plain(claim.name), plain(claim.role)
+        others = [other for other in self._pages.values() if other is not page]
+        reason: NotConfirmed | None = None
+        for candidate in (page, *others):
+            try:
+                statement = find_statement(name, role, candidate, self._brand)
+            except NotConfirmed as exc:
+                reason = reason or exc  # The cited page's reason says the most.
+                continue
+            return TeamMember(
+                name=name,
+                role=statement.role,
+                linkedin_url=self._profile_of(name, claim),
+                evidence=[
+                    Evidence(source_url=candidate.url, quote=text[:MAX_QUOTE_CHARS])
+                    for text in statement.quotes
+                ],
+            )
+        raise reason or NotConfirmed("there are no pages")
+
+    def _profile_of(self, name: str, claim: LeaderClaim) -> str | None:
+        """Return the LinkedIn profile whose link stands next to the person's name.
+
+        The LLM's choice is only compared with it, because a profile found somewhere
+        on the site may well be another person's.
+        """
+        matches = [m for m in self._document.linkedin_profiles if _names(m, name)]
+        profile = str(matches[0].url) if len(matches) == 1 else None
+        if claim.linkedin_url and claim.linkedin_url.strip() != profile:
+            self._report.rejections.append(
+                Rejection("leadership", f"{name}: LinkedIn profile", "not linked to this person")
+            )
+        return profile
+
+
+def _line_with(mention: EmailMention, page: PageText | None) -> str:
+    """Return the page's line with an address.
+
+    An address in a page's footer is not part of its text. The words around it, as
+    recorded when the page was read, are used then.
+    """
+    for block in page.blocks if page else []:
+        if mention.email in block.text.lower():
+            return block.text[:MAX_QUOTE_CHARS]
+    return mention.context
+
+
+def _names(mention: ProfileMention, name: str) -> bool:
+    """Tell whether the text around a LinkedIn link starts with, or is about, a person."""
+    return fingerprint(name) in fingerprint(mention.context)
+
+
+# --- Words -------------------------------------------------------------------
+
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_DESCRIPTION = re.compile(
+    r"\b(that|who|which|whose|with|for|from|to|in|of|on|at|\w{3,}ing)\b", re.IGNORECASE
+)
+_STOP_WORDS = frozenset(
+    "a an and are as at be by can for from has have in into is it its of on or that the their"
+    " them they this to who whose which with without you your our we us own any all more most"
+    " such than while also through across using use used uses".split()
+)
+# Words that do not say who someone is. On their own they do not make a segment.
+_GENERAL_WORDS = frozenset(
+    "team user customer client people person company business organization organisation group"
+    " everyone anyone professional provider different various many other"
+    " leader leading industry brand world top best fast growing size kind type".split()
+)
+
+
+def _stem(word: str) -> str:
+    """Reduce a word so that "developers", "developing" and "development" are equal."""
+    word = re.sub(r"['’]s$", "", word.lower())
+    if word.endswith("ies"):
+        word = f"{word[:-3]}y"
+    word = word.rstrip("s") if len(word) > 3 or word == "apis" else word
+    return word[:5]
+
+
+def _stems(text: str) -> set[str]:
+    words = re.findall(r"[^\W_]+(?:['’]s)?", text.lower())
+    return {_stem(word) for word in words if word not in _STOP_WORDS}
+
+
+_GENERAL_STEMS = {_stem(word) for word in _GENERAL_WORDS}
+
+
+def _key_stems(text: str) -> set[str]:
+    return _stems(text) - _GENERAL_STEMS
+
+
+def _distinct_groups(segments: Iterable[AudienceSegment]) -> list[AudienceSegment]:
+    """Drop segments that name the same group, or only describe one in more words.
+
+    "Developers who build APIs" adds nothing to "Developers".
+    """
+    distinct = _distinct(segments, lambda item: frozenset(_key_stems(item.segment)))
+    names = [item.segment.lower() for item in distinct]
+    return [
+        item
+        for item, name in zip(distinct, names, strict=True)
+        if not any(name.startswith(f"{other} ") for other in names)
+    ]
+
+
+def _distinct_people(members: Iterable[TeamMember]) -> list[TeamMember]:
+    return _distinct(members, lambda member: fingerprint(member.name))
+
+
+def _split_groups(claim: AudienceClaim) -> list[AudienceClaim]:
+    """Make one claim for each group that a segment names.
+
+    Handles "developers, designers, and QA teams" and "from startups to enterprises".
+    "Teams that need speed, scale and support" is one group, so descriptions are kept.
+    """
+    segment = plain(claim.segment)
+    span = re.search(r"(.+) to (.+)", segment.removeprefix("from ").removeprefix("From "))
+    if span and f"from {span[0]}".lower() in plain(claim.quote).lower():
+        names = [span[1], span[2]]
+    elif "," in segment and not _DESCRIPTION.search(segment):
+        names = [re.sub(r"^(and|or) ", "", name.strip()) for name in segment.split(",")]
+    else:
+        return [claim]
+    return [claim.model_copy(update={"segment": name}) for name in names if name]
+
+
+def _support(stems: set[str], quote: str) -> float:
+    """Return the share of the words that are in the quotation."""
+    return len(stems & _stems(quote)) / len(stems) if stems else 0.0
+
+
+def _distinct(items: Iterable[F], key: Callable[[F], Hashable]) -> list[F]:
+    """Keep the first of the items that have the same key."""
+    first: dict[Hashable, F] = {}
+    for item in items:
+        first.setdefault(key(item), item)
+    return list(first.values())
+
+
+# --- Confidence --------------------------------------------------------------
+
+SECTION_WEIGHTS = {
+    "company_overview": 0.35,
+    "target_audience": 0.25,
+    "leadership": 0.25,
+    "contact_points": 0.15,
+}
+# Looking and finding nothing is worth more than not being able to look.
+STATUS_VALUES = {
+    SectionStatus.FOUND: 1.0,
+    SectionStatus.NOT_FOUND: 0.5,
+    SectionStatus.FAILED: 0.0,
+}
+ENOUGH_SOURCES = 3
+
+
+def score_confidence(
+    report: ValidationReport,
+    statuses: dict[str, SectionStatus],
+    crawl: CrawlMetadata,
+    readable_pages: int,
+    candidate_coverage: float | None = None,
+) -> tuple[float, ConfidenceBasis]:
+    """Calculate how far a profile can be relied on, from 0 to 1.
+
+    Every input is measured by the program; the LLM has no say in it::
+
+        score = field_coverage
+                x (evidence_coverage + validation_pass_rate) / 2
+                x (0.65 + 0.15 x source_coverage + 0.15 x crawl_coverage)
+                x (0.7 + 0.3 x candidate_coverage)
+
+    * ``field_coverage`` is the weighted share of sections that were found. A section
+      that is not on the website counts half, a failed one nothing.
+    * ``evidence_coverage`` is the share of claims whose quotation is on the cited page.
+    * ``validation_pass_rate`` is the share of claims that passed every check.
+    * ``source_coverage`` is the number of pages cited, out of three.
+    * ``crawl_coverage`` is the share of visited pages that loaded.
+
+    * ``candidate_coverage`` is the share of the people and user groups that the program
+      recognised on the pages, and that the profile has. See ``app.candidates``. If it
+      recognised none, there is nothing to compare with, and the factor is 1.
+
+    The parts are multiplied, so a strong one cannot make up for a weak one. They keep
+    apart what can go wrong: information that the website does not have lowers the first
+    factor, unsupported claims the second, and overlooked information the last. A
+    profile without any confirmed fact scores 0. The highest score is 0.95, because
+    automatic checks cannot prove that every nuance is right.
+    """
+    facts = report.facts
+    overview = [facts.company_overview] if facts.company_overview else []
+    confirmed = [*overview, *facts.target_audience, *facts.contact_points, *facts.leadership]
+    cited = {evidence.source_url for fact in confirmed for evidence in fact.evidence}
+    # Addresses that the program found itself count like any other confirmed claim.
+    claims = report.claims + report.added_by_program
+
+    def share(part: float, whole: float) -> float:
+        return round(min(part / whole, 1.0), 2) if whole else 0.0
+
+    basis = ConfidenceBasis(
+        evidence_coverage=share(report.quotations_verified + report.added_by_program, claims),
+        validation_pass_rate=share(report.claims_supported + report.added_by_program, claims),
+        field_coverage=round(
+            sum(SECTION_WEIGHTS[name] * STATUS_VALUES[status] for name, status in statuses.items()),
+            2,
+        ),
+        source_coverage=share(len(cited), min(ENOUGH_SOURCES, readable_pages)),
+        crawl_coverage=share(len(crawl.successful_pages), len(crawl.pages_visited)),
+        candidate_coverage=candidate_coverage,
+    )
+    return calculate_score(basis) if confirmed else 0.0, basis
+
+
+def calculate_score(basis: ConfidenceBasis) -> float:
+    """Apply the formula of ``score_confidence`` to the published measurements."""
+    support = (basis.evidence_coverage + basis.validation_pass_rate) / 2
+    breadth = 0.65 + 0.15 * (basis.source_coverage or 0) + 0.15 * (basis.crawl_coverage or 0)
+    recall = 1.0 if basis.candidate_coverage is None else 0.7 + 0.3 * basis.candidate_coverage
+    return round((basis.field_coverage or 0) * support * breadth * recall, 2)

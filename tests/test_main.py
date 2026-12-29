@@ -1,0 +1,197 @@
+"""Tests for the command-line entry point."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from builders import ABOUT_PAGE, answer, make_company
+
+from app import main as main_module
+from app.browser import BrowserLaunchError
+from app.config import Settings
+from app.llm import OllamaClient
+from app.main import main
+from app.schemas import CompanyDocument, CompanyProfile, CrawlResult, PageResult
+
+
+def test_valid_configuration_exits_cleanly() -> None:
+    assert main() == 0
+
+
+def test_invalid_configuration_is_reported(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MAX_PAGES_PER_DOMAIN", "0")
+
+    assert main() == 2
+    assert "max_pages_per_domain" in capsys.readouterr().err.lower()
+
+
+def crawl_result(outcome: str) -> CrawlResult:
+    succeeded = outcome == "success"
+    return CrawlResult(
+        website_url="https://acme.com/",
+        pages=[
+            PageResult(
+                url="https://acme.com/",
+                outcome=outcome,
+                attempts=1,
+                title="Acme™",
+                html="<html>" if succeeded else "",
+                error=None if succeeded else "Timeout",
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize(("outcome", "exit_code"), [("success", 0), ("timeout", 1)])
+def test_crawl_prints_a_json_summary_without_html(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outcome: str,
+    exit_code: int,
+) -> None:
+    async def fake_crawl(domains: list[str], _: Settings) -> list[CrawlResult]:
+        assert domains == ["https://acme.com/"]
+        return [crawl_result(outcome)]
+
+    monkeypatch.setattr("app.main.crawl_domains", fake_crawl)
+
+    assert main(["acme.com"]) == exit_code
+    [summary] = json.loads(capsys.readouterr().out)
+    assert summary["pages"][0]["outcome"] == outcome
+    assert "html" not in summary["pages"][0]
+    assert summary["crawl_metadata"]["pages_visited"] == ["https://acme.com/"]
+
+
+def test_invalid_domain_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["not a domain"]) == 2
+    assert "not a valid domain" in capsys.readouterr().err
+
+
+def test_missing_browser_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fail(*_: object) -> None:
+        raise BrowserLaunchError("not installed")
+
+    monkeypatch.setattr("app.main.crawl_domains", fail)
+
+    assert main(["acme.com"]) == 1
+
+
+def test_content_option_prints_the_cleaned_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def fake_crawl(domains: list[str], _: Settings, process: Any) -> list[Any]:
+        assert domains == ["https://acme.com/"]
+        return [process(crawl_result("success"))]
+
+    monkeypatch.setattr("app.main.crawl_and_process", fake_crawl)
+
+    assert main(["--content", "acme.com"]) == 0
+    [document] = json.loads(capsys.readouterr().out)
+    assert document["pages"][0]["source_url"] == "https://acme.com/"
+    assert document["stats"]["html_chars"] == len("<html>")
+    assert "html" not in document["pages"][0]
+
+
+# --- Enrichment --------------------------------------------------------------
+
+
+@pytest.fixture
+def output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(main_module, "OUTPUT_DIR", tmp_path / "output")
+    return tmp_path / "output"
+
+
+def use_fakes(
+    monkeypatch: pytest.MonkeyPatch, chat: Any, documents: list[CompanyDocument]
+) -> list[str]:
+    """Replace the crawler and the Ollama server. Returns the list of events."""
+    events: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        events.append(request.url.path)
+        if isinstance(chat, Exception):
+            raise chat
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["thinking"]})
+        return httpx.Response(200, json={"message": {"content": json.dumps(chat)}})
+
+    async def crawl(*_: object) -> list[CompanyDocument]:
+        events.append("crawl")
+        return documents
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(
+        main_module, "OllamaClient", lambda settings: OllamaClient(settings, transport)
+    )
+    monkeypatch.setattr(main_module, "crawl_and_process", crawl)
+    return events
+
+
+def test_enrich_writes_profiles_and_metrics(
+    monkeypatch: pytest.MonkeyPatch, output: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE)])
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    assert events == ["/api/show", "crawl", "/api/chat"]
+    [data] = json.loads((output / "output.json").read_text(encoding="utf-8"))
+    mandatory = {"company_overview", "target_audience", "contact_points", "leadership"}
+    assert mandatory | {"confidence_score", "crawl_metadata"} <= set(data)
+    assert CompanyProfile.model_validate(data).confidence_score == 0.95
+    assert data["leadership"]["data"][0]["evidence"][0]["quote"] == "Jane Doe CEO & Co-Founder"
+    metrics = json.loads((output / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["totals"]["claims_supported"] == 5
+    assert "confidence 0.95" in capsys.readouterr().out
+    assert sorted(path.name for path in output.iterdir()) == ["metrics.json", "output.json"]
+
+
+def test_partial_failure_still_writes_every_company(
+    monkeypatch: pytest.MonkeyPatch, output: Path
+) -> None:
+    failed = make_company(url="https://bad.com/", failed_urls=("https://bad.com/",))
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE), failed])
+
+    assert main(["--enrich", "acme.com", "bad.com"]) == 1
+
+    profiles = json.loads((output / "output.json").read_text(encoding="utf-8"))
+    statuses = [profile["crawl_metadata"]["processing_status"] for profile in profiles]
+    assert statuses == ["completed", "failed"]
+
+
+def test_unavailable_llm_is_noticed_before_crawling(
+    monkeypatch: pytest.MonkeyPatch, output: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def no_pause(_: float) -> None:
+        pass
+
+    monkeypatch.setattr("app.llm.asyncio.sleep", no_pause)
+    events = use_fakes(monkeypatch, httpx.ConnectError("refused"), [])
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    assert "crawl" not in events
+    assert "ollama serve" in caplog.text
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("arguments", [["--enrich"], ["--enrich", "not a domain"]])
+def test_enrich_needs_valid_domains(arguments: list[str], output: Path) -> None:
+    assert main(arguments) == 2
+    assert not output.exists()
+
+
+def test_server_credentials_are_not_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://user:s3cret@localhost:11434")
+
+    with caplog.at_level("INFO"):
+        main()
+
+    assert "localhost:11434" in caplog.text
+    assert "s3cret" not in caplog.text
