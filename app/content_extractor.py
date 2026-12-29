@@ -18,7 +18,7 @@ from typing import TypeVar
 from urllib.parse import unquote
 
 from bs4 import BeautifulSoup, Tag
-from bs4.element import NavigableString, PreformattedString
+from bs4.element import NavigableString, PageElement, PreformattedString
 from pydantic import TypeAdapter, ValidationError
 
 from app.config import Settings
@@ -31,6 +31,7 @@ from app.passages import (
     estimate_tokens,
     fingerprint,
     is_essential,
+    names_job,
     render,
     split_into_passages,
 )
@@ -158,14 +159,66 @@ def _is_page_chrome(tag: Tag) -> bool:
 
 # --- Blocks: the common form of extracted text -------------------------------
 
-
 _INLINE_TAGS = frozenset(
     "a abbr b bdi bdo cite code data del dfn em font i ins kbd label mark q s samp small span"
     " strong sub sup time u var wbr".split()
 )
 _WORD_PART_TAGS = frozenset("b em i mark strong sub sup u wbr".split())
+# "Keynote" and "REPLAY", but not the beginning and the end of one word.
+_GLUED = re.compile(r"(?:[a-z]{2}|[.,:;!?)…→↗])\0[A-Z]|[A-Z]{2}\0[A-Z][a-z]")
 _HEADINGS = {f"h{level}": level for level in range(1, 7)}
 MAX_LABEL_WORDS = 4
+MAX_ENTRY_WORDS = 30  # In a list of people, for one of them.
+
+
+def _separate_neighbours(soup: BeautifulSoup) -> None:
+    """Keep apart what only the page's layout keeps apart.
+
+    "<span>Jane Doe, CEO, Acme</span><span>John Roe, CTO, Phoenix</span>" are two lines if a
+    style says so. The HTML has nothing between them, so they would be read as "AcmeJohn
+    Roe". Entries of a list of people become blocks of their own. Between other texts, a
+    space is enough.
+    """
+    entries: dict[int, Tag] = {}
+    for tag in soup.find_all(True):
+        before = tag.previous_sibling
+        while isinstance(before, PreformattedString):  # A comment.
+            before = before.previous_sibling
+        if before is None or tag.name in _WORD_PART_TAGS:
+            continue
+        # Only the texts at the edges, because reading all of both could take long.
+        left = _edge_text(before, last=True)
+        right = _edge_text(tag)
+        if not left or not right or left[-1].isspace() or right[0].isspace():
+            continue
+        if tag.name in _INLINE_TAGS and isinstance(before, Tag) and _are_entries(before, tag):
+            entries |= {id(before): before, id(tag): tag}
+        elif _GLUED.search(f"{left[-3:]}\0{right[:2]}"):
+            right.replace_with(f" {right}")
+    # Changing the elements inside is quick, no matter how many neighbours they have.
+    for tag in entries.values():
+        block = soup.new_tag("div")
+        block.extend(list(tag.contents))
+        tag.append(block)
+
+
+def _edge_text(node: PageElement, *, last: bool = False) -> NavigableString | None:
+    """Return the first or the last piece of text in an element, if it is not empty."""
+    while isinstance(node, Tag):
+        children = reversed(node.contents) if last else iter(node.contents)
+        node = next((n for n in children if not isinstance(n, PreformattedString)), None)
+    return node if isinstance(node, NavigableString) and node else None
+
+
+def _are_entries(one: Tag, two: Tag) -> bool:
+    """Recognise two people in a list: both have a job title, or one has and both look alike."""
+    texts = [one.get_text(), two.get_text()]
+    if not all(2 < len(text.split()) <= MAX_ENTRY_WORDS for text in texts):
+        return False
+    # Links that look alike can also be a menu.
+    look_alike = one.name == two.name != "a" and one.get("class") == two.get("class") is not None
+    jobs = [names_job(text) for text in texts]
+    return all(jobs) or (any(jobs) and look_alike)
 
 
 def html_blocks(root: Tag, *, keep_labels: bool = False) -> list[Block]:
@@ -238,7 +291,7 @@ def markdown_blocks(markdown: str, headings: dict[str, int]) -> list[Block]:
     recognise the ones that Trafilatura returned as ordinary text.
     """
     # A single line break continues a paragraph, except before a list item or table row.
-    joined = re.sub(r"(?<!\n)\n(?=[^\n\-|#])", " ", markdown)
+    joined = re.sub(r"(?<!\n)\n(?!\d+\. )(?=[^\n\-|#])", " ", markdown)
     blocks: list[Block] = []
     for line in joined.splitlines():
         match = re.match(r"\s*(- )?(#{1,6} )?(.*)", line)
@@ -295,6 +348,8 @@ def _read_html(content: _PageContent, max_html_chars: int) -> None:
         content.warnings.append("Content nested too deeply was not read")
     _read_metadata(content, soup)
     _remove_invisible_parts(soup)
+
+    _separate_neighbours(soup)
 
     # Contact details are collected first, because they are often in the footer.
     source_url = str(content.page.url)
@@ -456,6 +511,12 @@ def _find_loss(primary: Sequence[Block], fallback: Sequence[Block]) -> str | Non
             text = fingerprint(block.text)
             if text not in kept_blocks and text not in kept:
                 return "text about people or contacts was missing"
+    whole = "\n".join(block.text for block in primary)
+    for one, two in zip(fallback, fallback[1:]):
+        if names_job(one.text) and names_job(two.text):
+            end, start = one.text.removeprefix("- ")[-20:], two.text.removeprefix("- ")[:20]
+            if f"{end}{start}" in whole or f"{end} {start}" in whole:
+                return "entries about different people were joined"
     return None
 
 

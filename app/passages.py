@@ -75,6 +75,11 @@ def is_essential(text: str) -> bool:
     return bool(_ESSENTIAL.search(text) or EMAIL.search(text))
 
 
+def names_job(text: str) -> bool:
+    """Tell whether a text has the title of a founder, an executive or a head of something."""
+    return bool(_ESSENTIAL.search(text) or _ROLE.search(text))
+
+
 # --- Passages ----------------------------------------------------------------
 
 

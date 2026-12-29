@@ -7,8 +7,10 @@ from typing import Any
 import pytest
 
 from app import content_extractor
+from app.candidates import find_people
 from app.config import Settings
 from app.content_extractor import clean_text, estimate_tokens, prepare_company
+from app.pagetext import PageText, Source
 from app.schemas import (
     CompanyDocument,
     ContentQuality,
@@ -18,6 +20,7 @@ from app.schemas import (
     PageDocument,
     PageResult,
 )
+from app.urls import brand_pattern
 
 HOME = "https://acme.com/"
 INTRO = (
@@ -294,6 +297,120 @@ TEAM = """<main><h1>Our team</h1><div>
 <a href="https://www.linkedin.com/sharing/share-offsite/?url=x">Share</a></main>"""
 
 
+# --- Neighbours that only the layout keeps apart -------------------------------
+
+# The structure of a real agenda: select.supabase.com, 29 December 2026. Styles make a line of
+# each inner "block", and the HTML has nothing between them.
+AGENDA_ROW = """<li><div class="relative grid"><span class="font-mono"><span>{time}</span></span>
+<span class="md:contents"><span class="text-ink">{talk}<a href="https://www.youtube.com/watch?v=1"
+ class="ml-3 inline-block">REPLAY ↗</a></span><span class="mt-1.5 block">{speakers}</span>
+</span></div></li>"""
+
+
+def agenda(*rows: tuple[str, str, list[str]]) -> str:
+    speaker = '<span class="block">{}<!-- -->, <!-- -->{}<!-- -->, <!-- -->{}</span>'
+    items = "".join(
+        AGENDA_ROW.format(
+            time=time_, talk=talk, speakers="".join(speaker.format(*p.split(", ")) for p in people)
+        ).replace("\n", "")
+        for time_, talk, people in rows
+    )
+    head = "<div><span>TIME</span><span><span>TITLE</span><span>SPEAKERS</span></span></div>"
+    return f"<main><h1>Agenda</h1><p>{INTRO}</p>{head}<ol>{items}</ol></main>"
+
+
+def test_speakers_on_an_agenda_stay_apart() -> None:
+    page = prepare_page(
+        agenda(
+            ("10:00 — 10:50", "Keynote", ["Jane Doe, CEO, Acme", "John Roe, CTO, Acme"]),
+            ("10:50 — 11:15", "Ann Lee (Phoenix.AI)", ["Ann Lee, Founder, Phoenix.AI"]),
+            (
+                "1:30 — 1:55",
+                "Mia Wong (Umbrella) & Paul Kim (Hooli)",
+                ["Mia Wong, Partner Emeritus, Umbrella", "Paul Kim, Co-Founder, Hooli"],
+            ),
+        )
+    )
+
+    lines = page.text.split("\n\n")
+    for speaker in (
+        "Jane Doe, CEO, Acme",
+        "John Roe, CTO, Acme",
+        "Mia Wong, Partner Emeritus, Umbrella",
+        "Paul Kim, Co-Founder, Hooli",
+    ):
+        assert f"- {speaker}" in lines
+    assert "- 10:00 — 10:50 Keynote REPLAY ↗" in lines
+    assert "REPLAY ↗ Ann Lee, Founder, Phoenix.AI" in page.text
+
+
+def test_entries_that_trafilatura_joins_are_read_from_the_html() -> None:
+    talks = "".join(
+        f"<li>{n}:00 A talk about the future of clinics<div>Jane Doe, CEO, Acme</div>"
+        "<div>John Roe, CTO, Phoenix</div></li>"
+        for n in range(3)
+    )
+
+    page = prepare_page(f"<main><p>{INTRO}</p><ol>{talks}</ol><p>{FILLER}</p></main>")
+
+    assert page.warnings == [
+        "Used the fallback extractor: entries about different people were joined"
+    ]
+    assert "Jane Doe, CEO, Acme\n\n- John Roe, CTO, Phoenix" in page.text
+
+
+def test_people_confirmed_on_an_agenda_are_only_those_of_the_company() -> None:
+    page = prepare_page(
+        agenda(
+            ("10:00", "Keynote", ["Jane Doe, CEO, Acme", "John Roe, CTO, Acme"]),
+            ("11:00", "Panel", ["Ann Lee, Founder, Phoenix", "Mia Wong, CEO, Umbrella"]),
+            ("12:00", "Finale", ["Paul Kim, Co-Founder & CEO, Hooli", "Eva Blum, COO, Acme"]),
+        )
+    )
+
+    people = find_people([PageText(Source("S1", page))], brand_pattern("acme.com"))
+
+    assert [(p.name, p.role, p.quote) for p in people] == [
+        ("Jane Doe", "CEO", "Jane Doe, CEO, Acme"),
+        ("John Roe", "CTO", "John Roe, CTO, Acme"),
+        ("Eva Blum", "COO", "Eva Blum, COO, Acme"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "text"),
+    [
+        ("<b>Plan</b> <span>Mock servers</span><span>New</span>", "Mock servers New"),
+        ("<span>Mock servers</span><!-- --><span>New</span>", "Mock servers New"),
+        ("<span>From 6PM PST</span><span>Duration: 2 days</span>", "PST Duration"),
+        ("The complete platform.<span>On AWS.</span>", "platform. On AWS."),
+        # Two parts of one word are not two words.
+        ("<span>Post</span><span>man</span> <span>A</span><span>cme</span>", "Postman Acme"),
+        ("<strong>Git</strong><b>Hub</b> is supported", "GitHub is supported"),
+        ("<span>Jane </span><span>Doe</span>", "Jane Doe"),
+        ("<span>useList(</span><span>Item)</span>", "useList(Item)"),
+    ],
+)
+def test_words_of_neighbouring_elements_do_not_run_together(body: str, text: str) -> None:
+    assert text in prepare_page(article(INTRO, FILLER, f"{FILLER} {body}")).text
+
+
+def test_name_and_title_in_neighbouring_elements_stay_together() -> None:
+    byline = '<span class="block">Jane Doe</span><span class="block">CEO and Co-Founder</span>'
+
+    assert "Jane Doe CEO and Co-Founder" in prepare_page(article(INTRO, FILLER, byline)).text
+
+
+def test_items_of_a_numbered_list_stay_apart() -> None:
+    page = prepare_page(
+        f"<main><p>{INTRO}</p><ol><li>Jane Doe opens</li><li>Ann Lee speaks</li></ol>"
+        f"<p>{FILLER}</p></main>"
+    )
+
+    assert page.method is ExtractionMethod.TRAFILATURA
+    assert "1. Jane Doe opens\n\n2. Ann Lee speaks\n\n" in page.text
+
+
 def test_personal_profiles_are_linked_to_the_right_person() -> None:
     document = prepare(crawled(html(TEAM), f"{HOME}team"))
 
@@ -485,6 +602,7 @@ def test_html_beyond_the_limit_is_not_read() -> None:
         f"<p>{'x' * 1_000_000}</p>",
         "<script>" + "x" * 5_000_000 + "</script>" + article(INTRO),
         "<p>a@" * 1_000_000,
+        "<p>" + "<span>Jane Doe CEO</span><span>Abc</span>" * 20_000,
     ],
 )
 def test_large_pages_are_processed_in_reasonable_time_and_within_budget(
