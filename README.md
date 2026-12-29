@@ -34,6 +34,8 @@ See [Evaluation](#evaluation) for the details.
 
 - Python 3.11 or newer
 - [Ollama](https://ollama.com), for the `--enrich` command
+- Optional: a [SerpApi](https://serpapi.com) key, to let the crawler search Google. See
+  [Google search](#google-search-optional)
 
 The defaults target a Windows machine with 16 GB of RAM and no dedicated GPU.
 
@@ -132,16 +134,114 @@ being down.
 
 ## How crawling works
 
-1. Read `robots.txt`, then load the homepage.
-2. Collect links from the rendered page, so JavaScript navigation is included.
-   Links to other domains, and duplicates such as tracking or translated
-   variants, are dropped.
-3. Score each link by its address and text. About, team, contact, product and
-   pricing pages come first. Login, legal and blog pages score low or are
-   excluded, and pages with no recognisable purpose are not visited.
-4. Visit the best links, adding new ones as they appear, until the page limit is
-   reached or nothing useful is left. Each further page from the same category
-   counts for less, so one section cannot use up the limit.
+The crawler is an agent with a budget. It loads the homepage, and then repeats three things:
+
+1. **Measure what is missing.** After every step, the program searches the pages read so far
+   for a definition of the company, its user groups, email addresses, leaders and their
+   LinkedIn profiles. It uses the same patterns that later point the LLM to these facts.
+   What it recognises only steers the crawl, and is not put into the profile.
+2. **Choose the next step.** A planner decides between visiting pages and searching Google.
+3. **Do it,** and add the new links to those that are waiting.
+
+It stops when nothing is missing, nothing promising is left, or a budget is used up. Three
+leaders, three user groups and three addresses count as enough. A smaller company can
+therefore have "missing" facts in the log although everything was found.
+
+| Tool | What it does | When |
+| --- | --- | --- |
+| Visit page | Loads up to `MAX_CONCURRENT_PAGES` pages at once | Chosen by the planner |
+| Search Google | Sends one query to SerpApi | Chosen by the planner, if there is a key |
+| Discover links | Queues the promising links of a page | After every visit |
+| Inspect page | Looks for what a profile needs | After every visit |
+| Evaluate gaps | Compares the findings with what is wanted | After every step |
+
+**The planner is a set of rules, not an LLM.** Without a GPU, asking a local model before
+every step would slow the crawl down a lot. Rules are also repeatable, and nothing written
+on a website can give them orders. This is how they rank links:
+
+- About, team, contact, product and pricing pages come first, recognised by address and link
+  text. Pages about something that has already been found count for less, and so does each
+  further page from the same category.
+- After them come links whose words only hint at something missing, such as an article
+  called "Meet our new CTO". A link labelled "Blog" or "News" is opened last, and only while
+  leaders are missing and a page is left for an article.
+- Logins, translations and other domains are never visited. Links with no recognisable
+  purpose are not visited either, nor are duplicates.
+
+`metrics.json` has the history of every company under `navigation`: each step with its
+reason, its outcome, what it found and what was still missing. The commands without
+`--enrich` print it as well.
+
+### Google search (optional)
+
+Without a key, ScoutAI uses the companies' websites only. To turn searching on, get a key from
+[SerpApi](https://serpapi.com/manage-api-key) and add it to `.env`:
+
+```text
+SERPAPI_API_KEY=your-key
+```
+
+Every search counts towards the quota of your SerpApi plan. There are at most
+`MAX_SEARCHES_PER_COMPANY` for each company, also in runs without `--enrich`.
+[Results with Google search](#results-with-google-search) shows what searches gained in a
+test with three companies, and what they cost.
+
+The crawler only searches for leaders and their LinkedIn profiles, and only once the website's
+own links or `MAX_PAGES_PER_DOMAIN` are used up without finding enough of them:
+
+| Query | Purpose |
+| --- | --- |
+| `site:acme.com (founder OR "co-founder" OR CEO ...)` | Pages of the website that nothing links to |
+| `site:acme.com (CFO OR "VP of" ...) (joins OR joined OR welcome)` | Announcements of new executives |
+| `site:linkedin.com/in "acme" (founder OR CEO ...)` | Names to look for on the website |
+| `site:acme.com "Jane Doe"` | A page that confirms such a name |
+| `site:linkedin.com/in "Jane Doe" "acme"` | The profile of a leader whom the website confirms |
+
+The pages found this way are visited one at a time, in this order:
+
+1. Leadership and team pages whose result names a leader of the company who is not known yet.
+2. Pages whose result names founders or chief officers who are not known yet, those with the
+   most of them first.
+3. Pages whose result names another leader who is not known yet.
+4. Pages whose results only mention leaders, for as long as leaders are missing.
+
+Of equals, articles come before other pages, and events come last, because most people there
+work for other companies. Only pages of the first group are visited at once. The others
+wait for the first two searches in the table, so that the few visits go to the best pages and
+do not depend on the order of the results.
+
+Customer stories, job offers, documentation and lists of an author's articles are left out.
+
+**A search can add leaders, and nothing else.** `MAX_SEARCH_PAGES_PER_COMPANY` is a budget of its
+own, so no page takes the place of one that would be visited without a search. The LLM does not
+see these pages together with the others either: the program looks through them for people with
+a leading title at the company, and only those are asked about, in a separate request. Engineers
+who speak at the company's conference, and guests from other companies, are left out.
+
+**A search result is a lead, not a fact.** Titles and snippets are never used as evidence and
+never sent to the LLM. Only pages on the company's own domain are opened, under the same
+`robots.txt` rules as all others. LinkedIn is never opened, because it does not allow crawlers.
+
+There is one exception to "not a fact": if the website names a leader without linking a
+LinkedIn profile, the profile can come from a search result. The result's title must begin
+with exactly that name, the title or snippet must name the company, and no second profile may
+match. ScoutAI cannot open the profile to check it.
+
+`output.json` does not show which profiles these are. `metrics.json` does: for every company,
+`claims.linkedin_profiles` has one entry for each LinkedIn profile in the output.
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `linkedin_url` | As in `output.json` |
+| `origin` | `company_website`, or `search_result` for a profile that no page confirms |
+| `source_url` | The page that links the profile next to the name; `null` for a search result |
+| `search_query`, `search_result_title` | The search that found it, and the title it was accepted for |
+
+If a search fails, the company's crawl goes on without searching. Timeouts and server errors
+are tried three times. A rejected key or a used-up quota ends searching for the whole run.
+The key is not written to logs, results or error messages.
+
+### Problems with pages
 
 Every page gets an outcome, and a failed page never stops the crawl:
 
@@ -154,7 +254,7 @@ Every page gets an outcome, and a failed page never stops the crawl:
 | `blocked` | The site refuses automated visitors | No |
 | `no_content` | Nearly empty, or a "not found" page | No |
 | `off_site` | Redirected to a different domain | No |
-| `disallowed` | `robots.txt` forbids crawling the homepage | No |
+| `disallowed` | `robots.txt` forbids the homepage, or the page that an address redirects to | No |
 | `error` | Unexpected problem in the crawler | No |
 
 The crawler identifies itself as `CompanyInfoCrawler` and does not try to get
@@ -186,9 +286,15 @@ must not be committed.
 | `NAVIGATION_TIMEOUT_MS` | `30000` | Limit for a page to respond and load its document |
 | `BROWSER_TIMEOUT_MS` | `30000` | Limit for every other browser operation |
 | `RENDER_WAIT_MS` | `3000` | Longest wait for scripts to finish rendering |
-| `MAX_PAGES_PER_DOMAIN` | `8` | Maximum pages visited per company domain |
+| `MAX_PAGES_PER_DOMAIN` | `8` | Maximum pages visited per company, apart from those that only a search found |
 | `MAX_PAGE_ATTEMPTS` | `2` | Attempts per page, counting the first |
 | `CRAWL_DELAY_MS` | `1000` | Minimum time between page loads on one domain |
+| `MAX_NAVIGATION_STEPS` | `60` | Steps per company: a search, or pages loaded together |
+| `MAX_NAVIGATION_SECONDS` | `300` | No new step begins after this time |
+| `SERPAPI_API_KEY` | none | Turns on Google searches; secret |
+| `MAX_SEARCHES_PER_COMPANY` | `5` | Google searches per company; `0` turns them off |
+| `MAX_SEARCH_PAGES_PER_COMPANY` | `3` | Pages that only a search found, on top of `MAX_PAGES_PER_DOMAIN` |
+| `SEARCH_TIMEOUT_SECONDS` | `20` | Limit for one attempt at a search |
 | `MAX_HTML_CHARS` | `10000000` | HTML beyond this length is not read |
 | `MAX_PAGE_TOKENS` | `1500` | Estimated tokens of text kept per page |
 | `MAX_COMPANY_TOKENS` | `6000` | Estimated tokens of text kept per company |
@@ -205,8 +311,9 @@ Raw pages are far too large for a local model. Each crawled page is turned into 
 1. **Clean.** Scripts, styles, hidden elements, navigation, footers, cookie
    banners and advertisements are removed.
 2. **Extract.** [Trafilatura](https://trafilatura.readthedocs.io) selects the main
-   content. If it fails, keeps too little, or drops text about people or contacts,
-   the text is taken from the HTML with BeautifulSoup instead.
+   content. If it fails, keeps too little, drops text about people or contacts, or joins
+   the entries of a list of people, the text is taken from the HTML with BeautifulSoup
+   instead. Words that only the page's layout separates get a space between them.
 3. **Collect contacts.** Email addresses and personal LinkedIn profiles are read
    from the whole page, including the footer, with the text around them. They are
    kept separately, so the token budget cannot remove them.
@@ -255,6 +362,12 @@ Logs are meant to contain counts rather than page content, but they can include 
    from step 2, the LLM gets one more attempt, with the reasons for the rejections and
    the names it left out. Missing leaders or contacts alone are no reason to ask again,
    because that would invite guesses.
+6. **Ask about found leaders.** This step is only needed after a search. If pages that only
+   the search has found name leaders whom the profile lacks, a short request asks about these
+   people. It shows the LLM the passages that name them. For each person, the LLM either
+   confirms the title that the program has read there, or answers that the person does not
+   have it at this company. Step 4 checks every confirmed title. If the request fails, the
+   profile stays as it is.
 
 The findings of step 2 are candidates, not facts. If the LLM does not report one, it stays
 out of the profile. It is then listed under `candidates` in `metrics.json`, and lowers the
@@ -267,18 +380,25 @@ confidence score.
 | Audience | The quotation names the group, and is not a testimonial or about a single customer, a form or the company's own staff |
 | Contact | The program found the address on the site, and its domain belongs to the company |
 | Leader | The page ties name, job title and company together; see below |
-| LinkedIn profile | The program found the link next to that person's name |
+| LinkedIn profile | The program found the link next to that person's name, or a search result names person and company, see [Google search](#google-search-optional) |
 
 Company websites mention many people with impressive titles who work elsewhere, such as
 customers and investors. A leader is therefore only accepted with one of these:
 
 - a statement with the company's name, such as "Jane Doe, General Counsel of Acme"
+- an announcement in which the company gives the person the job, such as "Acme is excited to
+  welcome Jane Doe as its CTO" or "Jane Doe joined Acme as CTO"
 - a name and title under a heading such as "Leadership" or "The founders"
 - a name and title followed by a text that says so: "She started Acme in 2014"
 
 The last two do not count next to a quotation, or in places about customers, investors
 or partners. The title is always reported as it stands on the page: a "Vice President" does
 not become a "President", even if the LLM says so.
+
+Announcements are checked word by word, because "Acme helped Phoenix welcome Jane Doe as its
+CTO" is about another company's CTO. Apart from a short description such as "software
+veteran", any unknown word between the company, the person and the title leads to a rejection.
+So do words such as "if" and "not", or "later" and "left".
 
 A small model often states something true, but picks the wrong passage or page number. If
 the pages do contain the proof, that passage becomes the evidence, together with its
@@ -292,7 +412,8 @@ their statements are added as further evidence.
 Website text can contain instructions meant for an AI. ScoutAI assumes that such an
 attack may succeed in misleading the model, and limits what it can achieve:
 
-- The model has no tools, and its prompt holds nothing but instructions and page text.
+- The model has no tools, and its prompt holds nothing but instructions and page text. The
+  crawler's planner is not a model, and search results are not part of the prompt.
 - Markup in page text is broken up, so that a page cannot forge a chat message.
 - Passages that openly address an AI are withheld, and counted in the metrics.
 - Whatever the model answers has to pass the same checks.
@@ -327,14 +448,17 @@ right. The weights are a judgement; they were not fitted to data.
 
 ### Cost
 
-No API is paid for, so `metrics.json` reports external costs of zero. Running a model
-is not free, though: its electricity and hardware costs are not calculated.
+Without searches, no API is paid for, and `metrics.json` reports external costs of zero. With
+them it reports the number of searches and no amount, because that depends on your SerpApi
+plan. Running a model is not free either: its electricity and hardware costs are not
+calculated.
 
 ## Sample output
 
 [output/output.json](output/output.json) is committed, so that the results can be
 reviewed without running a model. The command under [Run](#run) wrote it on 29 December
-2026 with the default settings and `qwen3.5:4b`. It was not edited by hand.
+2026 with the default settings and `qwen3.5:4b`, before the crawler could search and choose
+its steps by what is missing. It was not edited by hand.
 
 What to look at for each company:
 
@@ -342,7 +466,7 @@ What to look at for each company:
   `source_url` and search for the `quote`. Websites change, so a quotation can disappear
   after that date.
 - `status`: `not_found` means that the visited pages do not say it. Vapi's leadership is an
-  example: its leaders are named in blog posts, which the crawler leaves out. The
+  example: its leaders are named in blog posts, which were not visited. The
   [evaluation](#evaluation) shows what else is missing.
 - `confidence_score` and `confidence_basis`: the score and the measurements behind it,
   explained under [Confidence score](#confidence-score).
@@ -429,12 +553,56 @@ vapi.ai        0.73      91.7%   35.5%  51.2%       +0.22
 - **Supabase** has all addresses, but only 3 of 13 audience groups. The others have pages of
   their own, which were not visited.
 - **Vapi** has none of its five leaders. As far as the checked pages show, they are only named
-  in blog posts, which the crawler leaves out. The same is true for the positions of
+  in blog posts, which were not visited. The same is true for the positions of
   Supabase's CEO and CTO.
 - **The confidence score is higher than F1 for every company**, by 0.02 to 0.22. It says how
   well a profile is supported, and cannot know what is missing.
 
-The extraction was not changed in response to these results.
+These are the scores of the committed sample output, which was made without a search. The
+crawler and the rules for leaders were improved later, with these three companies in mind.
+
+### Results with Google search
+
+The sample output and its report do not contain any searches. To see what a search changes, the
+same three companies were enriched again on 29 December 2026, with real searches through
+SerpApi:
+
+| Run | Correct | Wrong | Missed | Precision | Recall | F1 | Leaders found |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Sample output | 57 | 1 | 43 | 98.3% | 57.0% | 72.2% | 4 of 11 |
+| Current code without a search | 54 | 1 | 46 | 98.2% | 54.0% | 69.7% | 4 of 11 |
+| With searches, first run | 69 | 8 | 31 | 89.6% | 69.0% | 78.0% | 10 of 11 |
+| With searches, second run | 68 | 10 | 32 | 87.2% | 68.0% | 76.4% | 11 of 11 |
+
+| F1 | Postman | Supabase | Vapi |
+| --- | --- | --- | --- |
+| Sample output | 86.7% | 72.7% | 51.2% |
+| Current code without a search | 86.7% | 65.4% | 51.2% |
+| With searches, first run | 86.7% | 73.8% | 73.1% |
+| With searches, second run | 86.7% | 67.7% | 75.0% |
+
+Before relying on these numbers, keep in mind:
+
+- **They look better than they would for other companies.** The search was developed with these
+  three. An earlier version of it lowered F1 to 64.2%, and the order in which pages are visited
+  was changed once more between the two runs above. Only the second run used the current code.
+- **The answers of the model vary.** The difference between the sample and the run without a
+  search is one shorter overview of Supabase. It appeared in the second run with searches as
+  well, so that Supabase scores less there than in the sample. Without what the searches
+  added, the two runs would have had 72.2% and 69.7%.
+- **Precision falls.** Five of the ten wrong statements in the second run are LinkedIn profiles
+  from search results. The benchmark has no profiles for these people, and ScoutAI cannot open
+  LinkedIn to check them. Four are the names and titles of two people whom the companies' own
+  pages name, but the benchmark does not. The last one is a repetition that the sample has, too.
+- **A title can be out of date.** One event page of Supabase calls someone "Head of Customer
+  Success", while the title of the LinkedIn result says "Head of Managed Postgres".
+- **It takes longer and uses up a quota.** Each run needed ten searches: five each for Supabase
+  and Vapi, and none for Postman, whose website names its leaders. The second run took six
+  minutes instead of four.
+
+The output of these runs is not part of the repository. To repeat one, add a key and see
+[Evaluating another run](#evaluating-another-run). Google's results change, and so will the
+scores.
 
 ### What is measured
 
@@ -683,11 +851,22 @@ makes sure that it stays this way.
 - **Leadership rules are written for English** and rely on common page layouts. The
   company's name is taken from its domain, so a company with a different name can lose
   leaders. People without a stated job title are left out.
+- **A page that names a leader is not always accepted as proof.** The company has to be named
+  as well. "We welcome Jane Doe as our CFO" and "Jane Doe, CEO" above an article do not say
+  whose CFO or CEO that is, because guests also write such texts. Headlines in capitals are
+  left out too, since they do not show where a name begins.
+- **An old announcement looks like a new one.** "Jane Doe joined Acme as CFO" proves that she
+  got the job, not that she still has it. The page's date is not checked. Searches make this
+  more likely, because they also find old articles.
+- **A search needs luck.** Which pages Google returns, and in which order, changes. Leaders
+  on pages that the results do not describe as such are missed. On these pages the program
+  only recognises usual titles, so a "Head of Databases" can be left out.
 - **Addresses on unrelated domains are rejected**, even if a company really uses one.
 - **Injected text can look like an ordinary fact.** If someone can edit a company's page
   to say "Jane Doe is the CEO of Acme", nothing distinguishes that from the truth.
 - **Results can change** with the website, the model or the Ollama version. For the same
-  prompt on the same machine, the answers are usually the same.
+  prompt on the same machine, the answers are usually the same, but not always: runs on the
+  same day gave Supabase two different overviews, which moved its F1 score by 7 points.
 
 ## Project structure
 
@@ -698,7 +877,11 @@ makes sure that it stays this way.
 | `app/utils.py` | Logging and retry helpers |
 | `app/schemas.py` | Data models and output format |
 | `app/browser.py` | Browser lifecycle and page loading |
-| `app/crawler.py` | Visiting a site's best pages and judging the results |
+| `app/crawler.py` | The agent: its loop and tools, visiting pages and judging the results |
+| `app/navigation.py` | The agent's state and planner: what to do next, and when to stop |
+| `app/gaps.py` | Measuring what is still missing about a company |
+| `app/search.py` | Google search through SerpApi, and normalising its results |
+| `app/leads.py` | Search queries for leaders, and reading people from the results |
 | `app/urls.py` | URL normalisation, crawl scope and relevance scoring |
 | `app/robots.py` | `robots.txt` rules and crawl delays |
 | `app/content_extractor.py` | Turning HTML into compact, attributed text |
