@@ -16,7 +16,7 @@ import pytest
 
 from app.config import Settings
 from app.content_extractor import prepare_company
-from app.crawler import crawl_and_process, crawl_domains
+from app.crawler import crawl_and_process, crawl_domains, failed_document
 from app.schemas import ProcessingStatus
 
 pytestmark = pytest.mark.integration
@@ -119,7 +119,9 @@ def test_live_content(domain: str) -> None:
     settings = Settings(max_pages_per_domain=4)
     prepare = partial(prepare_company, settings=settings)
 
-    [document] = asyncio.run(crawl_and_process([domain], settings, prepare))
+    [document] = asyncio.run(
+        crawl_and_process([domain], settings, prepare, failed_document)
+    )
 
     assert domain.split(".")[0] in document.pages[0].text.lower()
     assert document.stats.estimated_tokens <= settings.max_company_tokens

@@ -6,16 +6,29 @@ hosted LLM to produce a structured company profile: what the company does, who i
 for, how to contact it and who leads it. Every fact carries the page and the exact
 words it is based on.
 
-The LLM only proposes facts. Deterministic code checks each one against the crawled
-pages, rejects what they do not support, and calculates the confidence score.
+The LLM only proposes facts, each with its evidence. Deterministic code checks that the
+cited page exists, that the quotation is on the website word for word, and that email
+addresses, leaders, job titles and LinkedIn profiles are really stated there. It also
+calculates the confidence score.
+
+**These checks do not guarantee that a fact is right.** Overviews and audiences are compared
+with their quotations by heuristics, such as shared words. A sentence can therefore pass
+although it adds or changes a detail.
 
 **Just want to see the result?** Open [output/output.json](output/output.json). It is the
 real output for postman.com, supabase.com and vapi.ai, and needs neither Ollama nor any
 installation. See [Sample output](#sample-output).
 
 **How good is it?** Measured against 100 reference facts from the companies' own websites,
-98% of the scored statements are correct, and it finds 57% of the facts. An AI model selected
-and checked these facts, and no person has audited them yet. See [Evaluation](#evaluation).
+98.3% of the scored statements match the benchmark (precision), and 57.0% of the facts are
+found (recall). F1 is 72.2%. Read these numbers with care:
+
+- An AI model selected and checked the reference facts, and **no person has audited them
+  independently**.
+- It already knew ScoutAI's output, so the precision may be optimistic.
+- Three companies are a small sample.
+
+See [Evaluation](#evaluation) for the details.
 
 ## Requirements
 
@@ -24,7 +37,9 @@ and checked these facts, and no person has audited them yet. See [Evaluation](#e
 
 The defaults target a Windows machine with 16 GB of RAM and no dedicated GPU.
 
-## Setup (Windows PowerShell)
+## Setup
+
+### Windows PowerShell
 
 ```powershell
 py -3.11 -m venv .venv
@@ -36,16 +51,37 @@ python -m playwright install --only-shell chromium
 `py -3.11` selects the interpreter explicitly, because plain `python` may point
 to an older version. Any newer installed version works too, such as `py -3.13`.
 
-The last command downloads headless Chromium. Then install the language model, about
-3.3 GB, and make sure that Ollama is running:
+### macOS and Linux
 
-```powershell
+**These commands are documented, but not tested.** ScoutAI has only been run on Windows.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m playwright install --only-shell chromium
+```
+
+If Chromium does not start on Linux because system libraries are missing, run
+`python -m playwright install-deps chromium`, which needs administrator rights.
+
+### Language model (all systems)
+
+The last command above downloads headless Chromium. Then install [Ollama](https://ollama.com),
+make sure that it is running, and download the default model, about 3.3 GB:
+
+```text
 ollama pull qwen3.5:4b
 ```
 
+If the Ollama app is not running in the background, `ollama serve` starts it in a terminal of
+its own.
+
 ## Run
 
-```powershell
+With the virtual environment activated, the command is the same on every system:
+
+```text
 python -m app.main --enrich postman.com supabase.com vapi.ai
 ```
 
@@ -130,7 +166,7 @@ around blocks. If `robots.txt` cannot be fetched, the site is not crawled, as
 Every setting has a default, so a `.env` file is optional. To change something:
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item .env.example .env   # macOS and Linux: cp .env.example .env
 ```
 
 Environment variables take precedence over `.env`. `.env` is ignored by Git and
@@ -185,8 +221,16 @@ size before and after. Token counts are estimates, calibrated against the defaul
 model.
 
 Website content is untrusted. It is only ever handled as text, characters that can
-hide text are removed, and logs contain counts rather than page content. Raw HTML
-is dropped as soon as a company's pages are prepared.
+hide text are removed, and raw HTML is dropped as soon as a company's pages are prepared.
+
+Logs are meant to contain counts rather than page content, but they can include some:
+
+- With `LOG_LEVEL=DEBUG`, the text extraction library logs pieces of page text even in normal
+  runs, and traces of unexpected errors can quote a page.
+- At the default level `INFO`, the message of an unusual browser or network error can contain
+  text that comes from the page.
+
+**Review logs before you share them publicly.**
 
 ## How facts are extracted
 

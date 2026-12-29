@@ -6,8 +6,9 @@ from typing import Any
 
 import httpx
 import pytest
-from builders import ABOUT_PAGE, answer, make_company
+from builders import ABOUT_PAGE, ABOUT_TEXT, answer, make_company, make_page
 
+from app import crawler as crawler_module
 from app import main as main_module
 from app.browser import BrowserLaunchError
 from app.config import Settings
@@ -83,7 +84,9 @@ def test_missing_browser_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_content_option_prints_the_cleaned_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def fake_crawl(domains: list[str], _: Settings, process: Any) -> list[Any]:
+    async def fake_crawl(
+        domains: list[str], _: Settings, process: Any, on_failure: Any
+    ) -> list[Any]:
         assert domains == ["https://acme.com/"]
         return [process(crawl_result("success"))]
 
@@ -161,6 +164,70 @@ def test_partial_failure_still_writes_every_company(
     profiles = json.loads((output / "output.json").read_text(encoding="utf-8"))
     statuses = [profile["crawl_metadata"]["processing_status"] for profile in profiles]
     assert statuses == ["completed", "failed"]
+
+
+class FakeBrowser:
+    async def __aenter__(self) -> "FakeBrowser":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        pass
+
+
+class FakeCrawler:
+    def __init__(self, homepage: str, *_: object) -> None:
+        self.homepage = homepage
+
+    async def run(self) -> CrawlResult:
+        page = PageResult(url=self.homepage, outcome="success", attempts=1, html="<p>")
+        return CrawlResult(website_url=self.homepage, pages=[page])
+
+
+@pytest.fixture
+def broken_preparation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Crawl fake websites, and fail to prepare the content of bad.com."""
+
+    def prepare(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
+        if crawl.website_url.host == "bad.com":
+            raise RuntimeError("secret page content")
+        return make_company(
+            make_page(ABOUT_TEXT, str(crawl.website_url)), url=str(crawl.website_url)
+        )
+
+    use_fakes(monkeypatch, answer(contact_points=[], leadership=[]), [])
+    monkeypatch.setattr(main_module, "crawl_and_process", crawler_module.crawl_and_process)
+    monkeypatch.setattr(main_module, "prepare_company", prepare)
+    monkeypatch.setattr(crawler_module, "BrowserClient", lambda _: FakeBrowser())
+    monkeypatch.setattr(crawler_module, "DomainCrawler", FakeCrawler)
+
+
+@pytest.mark.usefixtures("broken_preparation")
+def test_company_whose_preparation_fails_is_written_as_failed(
+    output: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    assert main(["--enrich", "acme.com", "bad.com", "acme.org"]) == 1
+
+    text = (output / "output.json").read_text(encoding="utf-8")
+    first, bad, last = [CompanyProfile.model_validate(item) for item in json.loads(text)]
+    for profile in (first, last):
+        assert profile.crawl_metadata.processing_status == "completed"
+        assert profile.company_overview.data and profile.confidence_score > 0
+    assert str(bad.website_url) == "https://bad.com/"
+    assert bad.crawl_metadata.processing_status == "failed"
+    assert [str(url) for url in bad.crawl_metadata.pages_visited] == ["https://bad.com/"]
+    assert bad.company_overview.error == "Content preparation failed; the log has the reason"
+    assert bad.confidence_score == 0.0
+    assert "secret" not in text + capsys.readouterr().err + caplog.text
+
+
+@pytest.mark.usefixtures("broken_preparation")
+def test_content_option_survives_a_failed_preparation(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--content", "acme.com", "bad.com", "acme.org"]) == 1
+
+    documents = json.loads(capsys.readouterr().out)
+    statuses = [document["crawl_metadata"]["processing_status"] for document in documents]
+    assert statuses == ["completed", "failed", "completed"]
+    assert [len(document["pages"]) for document in documents] == [1, 0, 1]
 
 
 def test_unavailable_llm_is_noticed_before_crawling(

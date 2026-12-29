@@ -26,7 +26,15 @@ from app.browser import (
 )
 from app.config import Settings
 from app.robots import RobotsPolicy
-from app.schemas import CrawlResult, PageOutcome, PageResult
+from app.schemas import (
+    CompanyDocument,
+    ContentStats,
+    CrawlMetadata,
+    CrawlResult,
+    PageOutcome,
+    PageResult,
+    ProcessingStatus,
+)
 from app.urls import (
     Relevance,
     homepage_url,
@@ -56,6 +64,8 @@ MAX_CHALLENGE_LENGTH = 1_500  # Challenge pages are short; real pages may mentio
 
 _BLOCKED_STATUS_CODES = frozenset({403, 429})
 _TRANSIENT_STATUS_CODES = frozenset({408, 500, 502, 503, 504})
+# Their error texts may quote the page, so they are not logged.
+_QUOTING_OUTCOMES = frozenset({PageOutcome.NO_CONTENT, PageOutcome.ERROR})
 _PERMANENT_NETWORK_ERRORS = ("ERR_NAME_NOT_RESOLVED", "ERR_CERT", "Download is starting")
 
 _CHALLENGE_TITLE = re.compile(
@@ -287,7 +297,7 @@ class DomainCrawler:
                 outcome=visit.result.outcome,
                 status=visit.result.status_code,
                 attempts=attempts,
-                error=visit.result.error,
+                error=None if visit.result.outcome in _QUOTING_OUTCOMES else visit.result.error,
             )
         )
         return visit
@@ -301,7 +311,7 @@ class DomainCrawler:
         except PageLoadError as exc:
             page, outcome, error = None, PageOutcome.NETWORK_ERROR, str(exc)
         except Exception as exc:  # One page must never end the whole crawl.
-            logger.exception(log_fields("page_crashed", url=url))
+            _log_crash("page_crashed", url, exc)
             page, outcome, error = None, PageOutcome.ERROR, f"{type(exc).__name__}: {exc}"
 
         status_code = page.status_code if page else None
@@ -350,16 +360,23 @@ async def crawl_domains(domains: Sequence[str], settings: Settings) -> list[Craw
 
     Raises the same errors as ``crawl_and_process``.
     """
-    return await crawl_and_process(domains, settings, lambda result: result)
+    return await crawl_and_process(domains, settings, lambda result: result, lambda result: result)
 
 
 async def crawl_and_process(
-    domains: Sequence[str], settings: Settings, process: Callable[[CrawlResult], T]
+    domains: Sequence[str],
+    settings: Settings,
+    process: Callable[[CrawlResult], T],
+    on_failure: Callable[[CrawlResult], T],
 ) -> list[T]:
     """Crawl several companies, and process each one as soon as its crawl ends.
 
     Only what ``process`` returns is kept, so page HTML does not pile up in memory.
     It runs in a worker thread, so that it does not hold up the other crawls.
+
+    If ``process`` fails, it is not tried again. ``on_failure`` returns the company's result
+    instead, and the other companies carry on. It should do as little as possible, because
+    nothing handles its own errors. See ``failed_document``.
 
     Raises:
         ValueError: If a domain is not a usable web address.
@@ -381,7 +398,7 @@ async def crawl_and_process(
                 try:
                     result = await DomainCrawler(homepage, browser, http, settings).run()
                 except Exception as exc:  # One company must never end the others' crawls.
-                    logger.exception(log_fields("crawl_crashed", url=homepage))
+                    _log_crash("crawl_crashed", homepage, exc)
                     failure = PageResult(
                         url=homepage,
                         outcome=PageOutcome.ERROR,
@@ -389,6 +406,38 @@ async def crawl_and_process(
                         attempts=0,
                     )
                     result = CrawlResult(website_url=homepage, pages=[failure])
-                return await asyncio.to_thread(process, result)
+                try:
+                    return await asyncio.to_thread(process, result)
+                except Exception as exc:  # The same goes for preparing its content.
+                    _log_crash("preparation_crashed", homepage, exc)
+                    return on_failure(result)
 
         return await asyncio.gather(*map(crawl, homepages))
+
+
+def failed_document(crawl: CrawlResult) -> CompanyDocument:
+    """Return an empty document for a company whose content could not be prepared.
+
+    It says which pages were visited, and does not look at what is on them.
+    """
+    crawled = crawl.metadata()
+    return CompanyDocument(
+        website_url=crawl.website_url,
+        crawl_metadata=CrawlMetadata(
+            processing_status=ProcessingStatus.FAILED,
+            pages_visited=crawled.pages_visited,
+            successful_pages=crawled.successful_pages,
+        ),
+        pages=[],
+        emails=[],
+        linkedin_profiles=[],
+        stats=ContentStats(html_chars=0, cleaned_chars=0, text_chars=0, estimated_tokens=0),
+    )
+
+
+def _log_crash(event: str, url: str, exc: Exception) -> None:
+    """Log an unexpected error by its type, because its message may quote page content."""
+    logger.error(
+        log_fields(event, url=url, error=type(exc).__name__),
+        exc_info=exc if logger.isEnabledFor(logging.DEBUG) else None,
+    )

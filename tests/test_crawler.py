@@ -1,6 +1,7 @@
 """Tests for the crawler, using a simulated browser and robots.txt server."""
 
 import asyncio
+import logging
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
@@ -12,14 +13,22 @@ from pydantic import ValidationError
 from app import crawler as crawler_module
 from app.browser import Link, PageLoadError, PageTimeoutError, RenderedPage
 from app.config import Settings
+from app.content_extractor import prepare_company
 from app.crawler import (
     DomainCrawler,
     Frontier,
     crawl_and_process,
     crawl_domains,
+    failed_document,
     judge_page,
 )
-from app.schemas import CrawlResult, PageOutcome, PageResult, ProcessingStatus
+from app.schemas import (
+    CompanyDocument,
+    CrawlResult,
+    PageOutcome,
+    PageResult,
+    ProcessingStatus,
+)
 
 HOME = "https://acme.com/"
 TEXT = "Acme makes scheduling software that small clinics use every day. " * 3
@@ -462,7 +471,7 @@ def test_each_company_is_processed_as_soon_as_its_crawl_ends(
     monkeypatch.setattr(crawler_module, "DomainCrawler", FakeCrawler)
 
     settings = Settings(max_concurrent_domains=1)
-    processed = asyncio.run(crawl_and_process(["a.com", "b.com"], settings, process))
+    processed = asyncio.run(crawl_and_process(["a.com", "b.com"], settings, process, process))
 
     assert processed == ["https://a.com/", "https://b.com/"]
     assert events == [
@@ -471,3 +480,87 @@ def test_each_company_is_processed_as_soon_as_its_crawl_ends(
         "crawl https://b.com/",
         "process https://b.com/",
     ]
+
+
+class HomepageCrawler:
+    """Finds a homepage and a missing page on every site."""
+
+    def __init__(self, homepage: str, *_: object) -> None:
+        self.homepage = homepage
+
+    async def run(self) -> CrawlResult:
+        loaded = PageResult(
+            url=self.homepage, outcome="success", status_code=200, attempts=1, html="<p>"
+        )
+        missing = PageResult(
+            url=f"{self.homepage}team", outcome="http_error", error="HTTP 404", attempts=1
+        )
+        return CrawlResult(website_url=self.homepage, pages=[loaded, missing])
+
+
+def test_failed_preparation_is_not_repeated_and_does_not_affect_the_others(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    processed: list[str] = []
+
+    def process(result: CrawlResult) -> CompanyDocument:
+        processed.append(str(result.website_url))
+        if "broken" in processed[-1]:  # Every time, whatever the crawl looks like.
+            raise RuntimeError("secret page content")
+        return prepare_company(result, Settings())
+
+    monkeypatch.setattr(crawler_module, "BrowserClient", lambda _: SharedBrowser({}))
+    monkeypatch.setattr(crawler_module, "DomainCrawler", HomepageCrawler)
+
+    domains = ["a.com", "broken.com", "b.com"]
+    with caplog.at_level(logging.INFO):
+        first, broken, last = asyncio.run(
+            crawl_and_process(domains, Settings(), process, failed_document)
+        )
+
+    assert sorted(processed) == ["https://a.com/", "https://b.com/", "https://broken.com/"]
+    for document in (first, last):
+        assert document.crawl_metadata.processing_status is ProcessingStatus.PARTIAL
+        assert len(document.pages) == 1
+    crawl = broken.crawl_metadata
+    assert crawl.processing_status is ProcessingStatus.FAILED
+    assert [str(url) for url in crawl.pages_visited] == [
+        "https://broken.com/",
+        "https://broken.com/team",
+    ]
+    assert [str(url) for url in crawl.successful_pages] == ["https://broken.com/"]
+    assert broken.pages == []
+    assert "preparation_crashed url=https://broken.com/ error=RuntimeError" in caplog.text
+    assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("stop", [asyncio.CancelledError, KeyboardInterrupt, SystemExit])
+def test_request_to_stop_is_not_treated_as_a_failure(
+    monkeypatch: pytest.MonkeyPatch, stop: type[BaseException]
+) -> None:
+    failures: list[CrawlResult] = []
+
+    def process(_: CrawlResult) -> None:
+        raise stop
+
+    monkeypatch.setattr(crawler_module, "BrowserClient", lambda _: SharedBrowser({}))
+    monkeypatch.setattr(crawler_module, "DomainCrawler", HomepageCrawler)
+
+    with pytest.raises(stop):
+        asyncio.run(crawl_and_process(["a.com"], Settings(), process, failures.append))
+    assert failures == []
+
+
+def test_text_of_a_page_is_not_logged_with_its_problem(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        crawl = Crawl(
+            {
+                "/": home("/about", "/team"),
+                "/about": page(f"{HOME}about", title="Not found: secret title"),
+                "/team": ValueError("secret page content"),
+            }
+        )
+
+    assert crawl.outcomes == {"/": "success", "/about": "no_content", "/team": "error"}
+    assert "page_crashed url=https://acme.com/team error=ValueError" in caplog.text
+    assert "secret" not in caplog.text

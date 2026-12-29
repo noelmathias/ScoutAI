@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 from app.browser import BrowserLaunchError
 from app.config import PROJECT_ROOT, Settings
 from app.content_extractor import prepare_company
-from app.crawler import crawl_and_process, crawl_domains
+from app.crawler import crawl_and_process, crawl_domains, failed_document
 from app.enricher import CompanyResult, enrich_companies
 from app.llm import LlmError, OllamaClient
 from app.metrics import RunMetrics, summarise_run
@@ -92,7 +92,9 @@ def main(argv: Sequence[str] = ()) -> int:
             return _enrich(homepages, settings)
         if args.content:
             prepare = partial(prepare_company, settings=settings)
-            documents = asyncio.run(crawl_and_process(homepages, settings, prepare))
+            documents = asyncio.run(
+                crawl_and_process(homepages, settings, prepare, failed_document)
+            )
             output = [document.model_dump(mode="json") for document in documents]
             crawls = [document.crawl_metadata for document in documents]
         else:
@@ -122,7 +124,7 @@ def _enrich(homepages: list[str], settings: Settings) -> int:
             await client.check()
             # The browser is closed before the LLM starts, because both need much memory.
             prepare = partial(prepare_company, settings=settings)
-            documents = await crawl_and_process(homepages, settings, prepare)
+            documents = await crawl_and_process(homepages, settings, prepare, failed_document)
             return await enrich_companies(documents, client, settings)
 
     started = time.perf_counter()

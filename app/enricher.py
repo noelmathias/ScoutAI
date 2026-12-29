@@ -27,6 +27,7 @@ from app.prompt import Prompt, build_prompt, number_sources
 from app.schemas import (
     CompanyDocument,
     CompanyProfile,
+    ConfidenceBasis,
     CrawlMetadata,
     ExtractedClaims,
     ExtractedFacts,
@@ -42,6 +43,9 @@ logger = logging.getLogger(__name__)
 SHRINK_STEP = 0.7  # Applied to the content budget when a prompt turns out too long.
 NO_CLAIMS = ExtractedClaims(
     company_overview=[], target_audience=[], contact_points=[], leadership=[]
+)
+NO_FACTS = ExtractedFacts(
+    company_overview=None, target_audience=[], contact_points=[], leadership=[]
 )
 
 
@@ -80,10 +84,26 @@ async def enrich_companies(
 async def enrich_company(
     document: CompanyDocument, client: OllamaClient, settings: Settings
 ) -> CompanyResult:
-    """Extract one company's profile. Never raises: failures end up in the profile."""
-    sources = number_sources(document)
-    # Contact addresses are found without the LLM, so they survive its failure.
-    work = _Extraction(document, sources, validate_claims(NO_CLAIMS, document, sources))
+    """Extract one company's profile. Failures end up in the profile, and are not raised."""
+    result = await _enrich(document, client, settings)
+    _log_result(result)
+    return result
+
+
+async def _enrich(
+    document: CompanyDocument, client: OllamaClient, settings: Settings
+) -> CompanyResult:
+    crawl = document.crawl_metadata
+    if crawl.successful_pages and crawl.processing_status is ProcessingStatus.FAILED:
+        # See ``app.crawler.failed_document``.
+        return _failed_result(document, "Content preparation failed; the log has the reason")
+    try:
+        sources = number_sources(document)
+        # Contact addresses are found without the LLM, so they survive its failure.
+        work = _Extraction(document, sources, validate_claims(NO_CLAIMS, document, sources))
+    except Exception as exc:  # One company must never end the others' extraction.
+        _log_crash("validation_crashed", document, exc, settings)
+        return _failed_result(document, f"Initial validation failed: {type(exc).__name__}")
     try:
         if not document.crawl_metadata.successful_pages:
             work.error = "No page of the website could be loaded"
@@ -93,17 +113,23 @@ async def enrich_company(
             await _extract(work, client, settings)
     except LlmError as exc:
         work.error = str(exc)
-    except Exception as exc:  # One company must never end the others' extraction.
-        # The message is left out, because it may quote page content.
-        logger.error(
-            log_fields("extraction_crashed", url=document.website_url, error=type(exc).__name__),
-            exc_info=settings.log_level == "DEBUG",
-        )
+    except Exception as exc:
+        _log_crash("extraction_crashed", document, exc, settings)
         work.error = f"Unexpected problem: {type(exc).__name__}"
 
-    result = CompanyResult(profile=_build_profile(work), metrics=_build_metrics(work))
-    _log_result(result)
-    return result
+    try:
+        profile = _build_profile(work)
+    except Exception as exc:
+        _log_crash("profile_crashed", document, exc, settings)
+        error = f"Building the profile failed: {type(exc).__name__}"
+        return _failed_result(document, error, work.usages)
+    try:
+        metrics = _build_metrics(work)
+    except Exception as exc:  # The profile is still good.
+        _log_crash("metrics_crashed", document, exc, settings)
+        error = f"Calculating the metrics failed: {type(exc).__name__}"
+        metrics = _minimal_metrics(document, error, work.usages, succeeded=work.has_answer)
+    return CompanyResult(profile, metrics)
 
 
 async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) -> None:
@@ -263,6 +289,52 @@ def _overall_status(statuses: Sequence[SectionStatus], crawl: CrawlMetadata) -> 
     return ProcessingStatus.COMPLETED
 
 
+def _failed_result(
+    document: CompanyDocument, error: str, usages: Sequence[LlmUsage] = ()
+) -> CompanyResult:
+    """Return a profile without any facts, for a problem in this program itself.
+
+    It uses neither page content nor ``_build_profile``, which may be what has failed.
+    """
+    crawl = document.crawl_metadata
+    visited, loaded = len(crawl.pages_visited), len(crawl.successful_pages)
+    profile = CompanyProfile(
+        website_url=document.website_url,
+        company_overview=Section(status=SectionStatus.FAILED, data=None, error=error),
+        target_audience=Section(status=SectionStatus.FAILED, data=[], error=error),
+        contact_points=Section(status=SectionStatus.FAILED, data=[], error=error),
+        leadership=Section(status=SectionStatus.FAILED, data=[], error=error),
+        confidence_score=0.0,
+        confidence_basis=ConfidenceBasis(
+            evidence_coverage=0.0,
+            validation_pass_rate=0.0,
+            field_coverage=0.0,
+            source_coverage=0.0,
+            crawl_coverage=round(loaded / visited, 2) if visited else 0.0,
+        ),
+        crawl_metadata=CrawlMetadata(
+            processing_status=ProcessingStatus.FAILED,
+            pages_visited=crawl.pages_visited,
+            successful_pages=crawl.successful_pages,
+        ),
+    )
+    return CompanyResult(profile, _minimal_metrics(document, error, usages, succeeded=False))
+
+
+def _minimal_metrics(
+    document: CompanyDocument, error: str, usages: Sequence[LlmUsage], *, succeeded: bool
+) -> CompanyMetrics:
+    """Return what is known without the claims: what the LLM took, and what went wrong."""
+    return CompanyMetrics(
+        website_url=document.website_url,
+        extraction_succeeded=succeeded,
+        error=error,
+        content=None,
+        llm=LlmMetrics.of(usages),
+        claims=ClaimMetrics.of(ValidationReport(NO_FACTS)),
+    )
+
+
 def _build_metrics(work: _Extraction) -> CompanyMetrics:
     return CompanyMetrics(
         website_url=work.document.website_url,
@@ -274,6 +346,16 @@ def _build_metrics(work: _Extraction) -> CompanyMetrics:
         candidates=(
             CandidateMetrics.of(work.prompt.candidates, work.report.facts) if work.prompt else None
         ),
+    )
+
+
+def _log_crash(
+    event: str, document: CompanyDocument, exc: Exception, settings: Settings
+) -> None:
+    """Log an unexpected error by its type, because its message may quote page content."""
+    logger.error(
+        log_fields(event, url=document.website_url, error=type(exc).__name__),
+        exc_info=exc if settings.log_level == "DEBUG" else None,
     )
 
 

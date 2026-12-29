@@ -389,6 +389,88 @@ def test_one_failed_company_does_not_affect_the_others(
     assert "secret" not in caplog.text
 
 
+def three_companies() -> list[CompanyDocument]:
+    bad = make_company(make_page(ABOUT_TEXT, "https://bad.com/"), url="https://bad.com/")
+    return [make_company(ABOUT_PAGE), bad, make_company(ABOUT_PAGE)]
+
+
+@pytest.mark.parametrize(
+    ("function", "message", "answers"),
+    [
+        ("validate_claims", "Initial validation failed: RuntimeError", 0),
+        ("_build_profile", "Building the profile failed: RuntimeError", 1),
+    ],
+)
+def test_problem_in_the_program_gives_a_failed_profile_and_spares_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    function: str,
+    message: str,
+    answers: int,
+) -> None:
+    original, calls = getattr(enricher, function), []
+
+    def fail_for_bad(*args: Any) -> Any:
+        document = args[1] if function == "validate_claims" else args[0].document
+        if "bad" in str(document.website_url):
+            calls.append(function)
+            raise RuntimeError("secret page content")
+        return original(*args)
+
+    monkeypatch.setattr(enricher, function, fail_for_bad)
+
+    with caplog.at_level(logging.INFO):
+        first, bad, last = enrich(
+            FakeOllama(answer(contact_points=[])), *three_companies(), llm_max_attempts=1
+        )
+
+    assert calls == [function]  # The fallback does not use what has just failed.
+    for result in (first, last):
+        assert result.metrics.extraction_succeeded
+        assert result.profile.crawl_metadata.processing_status is ProcessingStatus.COMPLETED
+        assert result.profile.confidence_score > 0.5
+    profile = CompanyProfile.model_validate(bad.profile.model_dump(mode="json"))
+    assert str(profile.website_url) == "https://bad.com/"
+    assert statuses(profile) == [FAILED] * 4
+    assert profile.leadership.error == bad.metrics.error == message
+    assert profile.confidence_score == 0.0
+    assert profile.crawl_metadata.processing_status is ProcessingStatus.FAILED
+    assert [str(url) for url in profile.crawl_metadata.pages_visited] == ["https://bad.com/"]
+    assert not bad.metrics.extraction_succeeded
+    assert bad.metrics.llm.answers == answers
+    assert "error=RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+def test_problem_with_the_metrics_does_not_cost_the_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [normal] = enrich(FakeOllama(answer()))
+
+    def fail(_: Any) -> Any:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(enricher, "_build_metrics", fail)
+    [result] = enrich(FakeOllama(answer()))
+
+    assert result.profile == normal.profile
+    assert result.metrics.extraction_succeeded
+    assert result.metrics.error == "Calculating the metrics failed: RuntimeError"
+
+
+@pytest.mark.parametrize("function", ["validate_claims", "_build_profile"])
+@pytest.mark.parametrize("stop", [asyncio.CancelledError, KeyboardInterrupt, SystemExit])
+def test_request_to_stop_is_not_treated_as_a_failure(
+    monkeypatch: pytest.MonkeyPatch, function: str, stop: type[BaseException]
+) -> None:
+    def interrupt(*_: Any) -> Any:
+        raise stop
+
+    monkeypatch.setattr(enricher, function, interrupt)
+
+    with pytest.raises(stop):
+        enrich(FakeOllama(answer()))
+
+
 def test_company_that_could_not_be_crawled_is_not_sent_to_the_llm() -> None:
     server = FakeOllama(answer())
 
