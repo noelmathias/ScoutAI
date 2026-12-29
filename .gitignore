@@ -3,6 +3,29 @@
 .env.*
 !.env.example
 
+# Keys, certificates and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+service_account*.json
+
+# SSH private keys
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.ppk
+
+# Secret directories
+secret/
+secrets/
+.secrets/
+credentials/
+.ssh/
+
 # Virtual environments
 .venv/
 venv/
@@ -17,6 +40,20 @@ output/*
 !output/.gitkeep
 !output/output.json
 *.log
+
+# Temporary scraping artifacts, such as recorded traffic, saved pages and browser traces
+*.tmp
+*.har
+*.mhtml
+trace*.zip
+tmp/
+temp/
+
+# Raw HTML in directories for generated data; output/ is covered above.
+# HTML elsewhere, such as test fixtures, can be committed.
+raw_html/
+/data/**/*.htm*
+/raw/**/*.htm*
 
 # Editors and OS
 .vscode/
