@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from app.candidates import Group, find_groups
 from app.highlights import OWN_STAFF, PAPERWORK, is_customer_story
 from app.leadership import NotConfirmed, find_statement
+from app.leads import find_profile
 from app.pagetext import ADDRESSES_READER, PageText, Source, plain, sentences, words_pattern
 from app.passages import EMAIL, fingerprint
 from app.schemas import (
@@ -42,6 +43,8 @@ from app.schemas import (
     ExtractedFacts,
     LeaderClaim,
     ProfileMention,
+    ProfileOrigin,
+    ProfileRecord,
     SectionStatus,
     SentenceClaim,
     TeamMember,
@@ -81,6 +84,7 @@ class ValidationReport:
     sources_corrected: int = 0  # Quotations that are on another page than the cited one.
     claims_supported: int = 0
     added_by_program: int = 0  # Contact addresses that the LLM left out.
+    profiles: list[ProfileRecord] = field(default_factory=list)  # Where they were found.
     rejections: list[Rejection] = field(default_factory=list)
 
     def has_rejections(self, section: str) -> bool:
@@ -93,18 +97,22 @@ class ValidationReport:
         that the first one was wrong.
         """
         mine, theirs = self.facts, later.facts
+        leadership = _distinct_people(mine.leadership + theirs.leadership)
+        kept = {(member.name, member.linkedin_url) for member in leadership}
+        profiles = {(p.name, p.linkedin_url): p for p in (*later.profiles, *self.profiles)}
         return ValidationReport(
             facts=ExtractedFacts(
                 company_overview=mine.company_overview or theirs.company_overview,
                 target_audience=_distinct_groups(mine.target_audience + theirs.target_audience),
                 contact_points=mine.contact_points or theirs.contact_points,
-                leadership=_distinct_people(mine.leadership + theirs.leadership),
+                leadership=leadership,
             ),
             claims=self.claims + later.claims,
             quotations_verified=self.quotations_verified + later.quotations_verified,
             sources_corrected=self.sources_corrected + later.sources_corrected,
             claims_supported=self.claims_supported + later.claims_supported,
             added_by_program=self.added_by_program,
+            profiles=[profile for key, profile in profiles.items() if key in kept],
             rejections=[*self.rejections, *later.rejections],
         )
 
@@ -403,10 +411,31 @@ class _Validator:
         """Return the LinkedIn profile whose link stands next to the person's name.
 
         The LLM's choice is only compared with it, because a profile found somewhere
-        on the site may well be another person's.
+        on the site may well be another person's. If the website links none, a search
+        result will do that names this person and the company, see ``app.leads``.
         """
         matches = [m for m in self._document.linkedin_profiles if _names(m, name)]
-        profile = str(matches[0].url) if len(matches) == 1 else None
+        record = None
+        if len(matches) == 1:
+            record = ProfileRecord(
+                name=name,
+                linkedin_url=matches[0].url,
+                origin=ProfileOrigin.COMPANY_WEBSITE,
+                source_url=matches[0].source_url,
+            )
+        elif not matches and (navigation := self._document.navigation):
+            if result := find_profile(name, navigation.search_results, self._brand):
+                record = ProfileRecord(
+                    name=name,
+                    linkedin_url=result.url,
+                    origin=ProfileOrigin.SEARCH_RESULT,
+                    source_url=None,
+                    search_query=result.query,
+                    search_result_title=result.title,
+                )
+        profile = str(record.linkedin_url) if record else None
+        if record:
+            self._report.profiles.append(record)
         if claim.linkedin_url and claim.linkedin_url.strip() != profile:
             self._report.rejections.append(
                 Rejection("leadership", f"{name}: LinkedIn profile", "not linked to this person")

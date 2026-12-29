@@ -123,6 +123,7 @@ def test_possible_leaders_are_people_with_a_title_at_the_company() -> None:
 @pytest.mark.parametrize(
     ("title", "snippet", "names"),
     [
+        ("Meet Jane Doe, Acme’s New SVP of Engineering", "", ["Jane Doe"]),
         ("News", "Acme CEO and founder Jane Doe will be a guest.", ["Jane Doe"]),
         ("News", "Jane Doe. Founder & CEO @ Acme ; John Roe. CTO @ Acme", ["Jane Doe", "John Roe"]),
         # Google shows the texts of neighbouring elements without a space.

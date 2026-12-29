@@ -500,6 +500,17 @@ def test_pages_found_by_a_search_are_marked() -> None:
     assert marked == {HOME: False, f"{HOME}team": False, f"{HOME}blog/jane": True}
 
 
+def test_announced_executive_is_found_with_a_search() -> None:
+    text = "Acme is excited to welcome Jane Doe as its SVP of Engineering."
+    hit = SearchHit("Meet Jane Doe, Acme's New SVP of Engineering", f"{HOME}blog/jane", "")
+    post = page(f"{HOME}blog/jane", body=f"<main><h1>News</h1><p>{TEXT}</p><p>{text}</p></main>")
+
+    crawl = Crawl({"/": home(), "/blog/jane": post}, search=FakeSearch({"VP of": [hit]}))
+
+    found = [text for action in crawl.navigation.actions for text in action.found]
+    assert "leadership: Jane Doe, SVP of Engineering" in found
+
+
 def test_leader_is_found_through_the_blog_without_a_search() -> None:
     blog = replace(
         page(f"{HOME}blog"),

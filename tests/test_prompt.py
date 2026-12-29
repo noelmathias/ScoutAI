@@ -9,12 +9,15 @@ import pytest
 from builders import ABOUT_PAGE, HOME, make_company, make_page
 
 from app import prompt as prompt_module
+from app.candidates import find_leaders
 from app.config import Settings
 from app.llm import ContextLengthError
 from app.passages import estimate_tokens
 from app.prompt import (
     INSTRUCTIONS,
+    NOT_A_LEADER,
     Prompt,
+    build_leader_prompt,
     build_prompt,
     company_name,
     disarm,
@@ -22,6 +25,7 @@ from app.prompt import (
     number_sources,
 )
 from app.schemas import CompanyDocument
+from app.urls import brand_pattern
 
 
 def build(document: CompanyDocument, shrink: float = 1.0, **settings: Any) -> Prompt:
@@ -173,6 +177,47 @@ def test_request_can_be_limited_to_some_sections() -> None:
     ]
     assert limited.content == prompt.content
     assert prompt.schema["properties"]["leadership"]["maxItems"] > 0
+
+
+def test_request_about_found_leaders_shows_and_accepts_nobody_else() -> None:
+    agenda = (
+        "## Keynote\n\nJane Doe, CEO, Acme\n\n## Panel\n\nAnn Lee, Founder, Phoenix\n\n"
+        "Mia Wong, CEO, Umbrella\n\n## Workshop\n\nJohn Roe, Software Engineer, Acme\n\n"
+        "## Closing\n\nMax Moe, CTO, Acme"
+    )
+    pages = [
+        ABOUT_PAGE,
+        make_page(agenda, f"{HOME}agenda", found_by_search=True),
+        make_page("Acme CEO Ann Lee", f"{HOME}other", found_by_search=True),
+    ]
+    document = make_company(*pages)
+    sources = number_sources(document)
+    people = find_leaders(sources[1:2], brand_pattern("acme.com"))
+
+    prompt = build_leader_prompt(document, sources[1:], people, Settings())
+
+    assert [person.name for person in people] == ["Jane Doe", "Max Moe"]
+    request = prompt.messages_with()[1]["content"]
+    assert "Jane Doe, CEO, Acme" in request
+    for outsider in ("Ann Lee", "Mia Wong", "John Roe", "scheduling platform"):
+        assert outsider not in request
+    lists = prompt.schema["properties"]
+    assert all(lists[name]["maxItems"] == 0 for name in lists if name != "leadership")
+    leadership = lists["leadership"]
+    # One place for each person, so nobody can be forgotten, repeated or added.
+    assert leadership["minItems"] == leadership["maxItems"] == 2
+    assert [item["properties"] for item in leadership["prefixItems"]] == [
+        {
+            "source_id": {"enum": ["S2"]},
+            "quote": {"enum": [f"{name}, {role}, Acme"]},
+            "name": {"enum": [name]},
+            "role": {"enum": [role, NOT_A_LEADER]},
+            "linkedin_url": {"enum": [None]},
+        }
+        for name, role in (("Jane Doe", "CEO"), ("Max Moe", "CTO"))
+    ]
+    first = leadership["prefixItems"][0]
+    assert set(first["required"]) == set(first["properties"])
 
 
 # --- No company-specific instructions ----------------------------------------

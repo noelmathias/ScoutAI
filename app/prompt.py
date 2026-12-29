@@ -25,7 +25,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any
 
-from app.candidates import Candidates, find_candidates
+from app.candidates import Candidates, Person, find_candidates
 from app.config import Settings
 from app.highlights import Highlight, find_highlights
 from app.llm import ContextLengthError
@@ -50,6 +50,8 @@ CHAT_FORMAT_TOKENS = 50  # Added by the server around the messages.
 MAX_CONTACT_CLAIMS = 10
 MAX_LEADER_CLAIMS = 12
 MAX_AUDIENCE_CLAIMS = 8
+
+NOT_A_LEADER = "none"  # The LLM's answer if someone does not have the title after all.
 
 # Patterns apply to the raw JSON, so quotation marks must be ruled out or escaped.
 # Models like to end a quotation with a full stop, also where the page has none, such as
@@ -201,17 +203,74 @@ def build_prompt(
         raise ContextLengthError("LLM_CONTEXT_TOKENS leaves no room for the page text")
 
     texts, selection = _select_content(sources, budget, settings.max_page_tokens)
-    parts = [
-        f"{_header(source)}\n{text}\n</source>"
-        for source, text in zip(sources, texts, strict=True)
-        if text
-    ]
     return Prompt(
-        content="\n\n".join([*parts, closing, task]),
+        content="\n\n".join([*_written(sources, texts), closing, task]),
         schema=_answer_schema(document, sources),
         selection=selection,
         candidates=candidates,
     )
+
+
+def build_leader_prompt(
+    document: CompanyDocument, sources: list[Source], people: Sequence[Person], settings: Settings
+) -> Prompt:
+    """Write a request about leaders whom only the pages found by a search name.
+
+    Such a page can name dozens of people from other companies. The LLM therefore sees only
+    the passages about ``people``, and answers for each of them: either with the title that the
+    program has read there, or with ``NOT_A_LEADER``. It cannot forget or add anybody.
+    """
+    named_by = {person.source_id for person in people}
+    sources = [source for source in sources if source.id in named_by]
+    candidates = Candidates(people=tuple(people))
+    texts, selection = _select_content(
+        sources, settings.llm_content_tokens, settings.max_page_tokens, people
+    )
+    task = _TASK.format(company=company_name(document), website=document.website_url)
+    prompt = Prompt(
+        content="\n\n".join(
+            [
+                *_written(sources, texts),
+                _people_and_groups(candidates),
+                task,
+                "Now fill only leadership, with one item for each person listed above. role is "
+                "the job title if a source says that this person has it at the company itself. "
+                f'Otherwise, role is "{NOT_A_LEADER}".',
+            ]
+        ),
+        schema=_answer_schema(document, sources),
+        selection=selection,
+        candidates=candidates,
+    ).limited_to(["leadership"])
+    claim = prompt.schema["$defs"]["LeaderClaim"]
+    prompt.schema["properties"]["leadership"] = {
+        "type": "array",
+        "prefixItems": [
+            claim | {"properties": {name: {"enum": values} for name, values in slot.items()}}
+            for slot in (
+                {
+                    "source_id": [person.source_id],
+                    "quote": [person.quote],
+                    "name": [person.name],
+                    "role": [person.role, NOT_A_LEADER],
+                    # The program looks for profiles itself, also among the search results.
+                    "linkedin_url": [None],
+                }
+                for person in people
+            )
+        ],
+        "minItems": len(people),
+        "maxItems": len(people),
+    }
+    return prompt
+
+
+def _written(sources: list[Source], texts: list[str]) -> list[str]:
+    return [
+        f"{_header(source)}\n{text}\n</source>"
+        for source, text in zip(sources, texts, strict=True)
+        if text
+    ]
 
 
 def _header(source: Source) -> str:
@@ -279,9 +338,12 @@ def _addresses_and_profiles(document: CompanyDocument, sources: list[Source]) ->
 
 
 def _select_content(
-    sources: list[Source], budget: int, page_limit: int
+    sources: list[Source], budget: int, page_limit: int, people: Sequence[Person] = ()
 ) -> tuple[list[str], ContentSelection]:
-    """Choose what to send of each source: whole passages, the most useful first."""
+    """Choose what to send of each source: whole passages, the most useful first.
+
+    If ``people`` are given, only passages with the statements about them count.
+    """
     seen: set[str] = set()
     repeated = withheld = 0
     passages = []
@@ -296,7 +358,12 @@ def _select_content(
             else:
                 seen.add(key)
                 kept.append(Block(disarm(block.text), block.level))
-        passages += split_into_passages(index, kept)
+        quotes = [fingerprint(p.quote) for p in people if p.source_id == source.id]
+        passages += [
+            passage
+            for passage in split_into_passages(index, kept)
+            if not people or any(quote in fingerprint(passage.text) for quote in quotes)
+        ]
 
     chosen = choose_passages(
         passages,
@@ -306,11 +373,7 @@ def _select_content(
         total_limit=budget,
     )
     texts = [render([p for p in chosen if p.page == index]) for index in range(len(sources))]
-    sent = [
-        f"{_header(source)}\n{text}\n</source>\n\n"
-        for source, text in zip(sources, texts, strict=True)
-        if text
-    ]
+    sent = [f"{part}\n\n" for part in _written(sources, texts)]
     left_out = set(passages) - set(chosen)
     return texts, ContentSelection(
         available_tokens=sum(source.page.stats.estimated_tokens for source in sources),

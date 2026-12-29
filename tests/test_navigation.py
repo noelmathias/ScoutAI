@@ -134,7 +134,7 @@ def test_team_page_that_names_a_leader_is_visited_before_the_next_search() -> No
 
 @pytest.mark.parametrize(
     ("waiting", "reason"),
-    [(JOHN_SPEAKS, NAMED), (OUR_FOUNDERS, MENTIONED)],
+    [(JOHN_SPEAKS, NAMED), (JANE_JOINS, NAMED), (OUR_FOUNDERS, MENTIONED)],
 )
 def test_other_pages_wait_until_nothing_better_can_be_found(
     waiting: SearchResult, reason: str
@@ -334,6 +334,49 @@ def test_search_results_are_queued_once_and_within_the_website() -> None:
     assert frontier.pop() is None
     assert frontier.score_of(chosen[0]) == 80
     assert frontier.is_from_search(chosen[0]) and not frontier.is_from_search("https://acme.com/")
+
+
+def test_founders_come_before_other_leaders_and_articles_before_events() -> None:
+    frontier = Frontier(DOMAIN)
+    frontier.add_results(
+        [
+            website_result("/customers/phoenix", title="Phoenix CEO Jane Doe on Acme"),
+            website_result("/events", title="Events for founders"),
+            website_result("/blog/founders", title="A lunch for founders"),
+            website_result("/events/7", title="Max Moe, Head of Sales at Acme, on stage"),
+            website_result("/library/7", title="Ann Lee, Head of Product at Acme"),
+            website_result("/blog/ann", title="Ann Lee joins Acme as Head of Product"),
+            FOUNDERS_SPEAK,
+            JOHN_SPEAKS.model_copy(update={"title": "Paul Kim, CFO of Acme, on stage"}),
+            JANE_JOINS,
+            TEAM_PAGE,
+        ]
+    )
+
+    paths = [
+        "about/team",
+        "acmecon-2026",  # Two chief officers.
+        *("blog/jane", "events/42"),  # One.
+        *("blog/ann", "library/7", "events/7"),
+        *("blog/founders", "events"),  # Nobody's name.
+    ]
+    assert list(iter(lambda: frontier.pop_found([]), None)) == [
+        f"https://acme.com/{path}" for path in paths
+    ]
+
+
+def test_founders_who_are_already_confirmed_do_not_speak_for_a_page() -> None:
+    snippet = "John Roe, CEO, Acme · Max Moe, Head of Sales, Acme"
+    event = FOUNDERS_SPEAK.model_copy(update={"snippet": snippet})
+    article = website_result("/blog/ann", title="Ann Lee joins Acme as Head of Product")
+
+    def first(*known: str) -> str | None:
+        frontier = Frontier(DOMAIN)
+        frontier.add_results([event, article])
+        return frontier.pop_found(known)
+
+    assert first() == "https://acme.com/acmecon-2026"
+    assert first("John Roe") == "https://acme.com/blog/ann"
 
 
 @pytest.mark.parametrize("missing", [None, [LEADERS]])

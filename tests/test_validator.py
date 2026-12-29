@@ -3,7 +3,14 @@
 from typing import Any
 
 import pytest
-from builders import ABOUT_PAGE, ABOUT_TEXT, make_claims, make_company, make_page
+from builders import (
+    ABOUT_PAGE,
+    ABOUT_TEXT,
+    make_claims,
+    make_company,
+    make_navigation,
+    make_page,
+)
 
 from app.prompt import number_sources
 from app.schemas import (
@@ -775,3 +782,93 @@ def test_every_measurement_matters(name: str) -> None:
     best = ConfidenceBasis(**dict.fromkeys(ConfidenceBasis.model_fields, 1.0))
 
     assert calculate_score(best.model_copy(update={name: 0.5})) < calculate_score(best)
+
+
+# --- Search results ----------------------------------------------------------
+
+FOUND_PROFILE = "https://www.linkedin.com/in/jane-from-search"
+
+
+def with_results(page: Any, *results: tuple[str, str]) -> CompanyDocument:
+    return make_company(page).model_copy(update={"navigation": make_navigation(*results)})
+
+
+def test_search_adds_the_profile_that_the_website_does_not_link() -> None:
+    page = make_page(ABOUT_TEXT)  # Without links to LinkedIn.
+    result = ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE)
+
+    claims = make_claims(leadership=[leader(linkedin_url=None)])
+
+    report = validate(claims, with_results(page, result))
+
+    [member] = report.facts.leadership
+    assert str(member.linkedin_url) == FOUND_PROFILE
+    [record] = report.profiles
+    assert (record.name, str(record.linkedin_url)) == ("Jane Doe", FOUND_PROFILE)
+    assert (record.origin, record.source_url) == ("search_result", None)
+    assert record.search_query and record.search_result_title == result[0]
+    # The search result is no evidence: that still is what the website says about the person.
+    assert [str(item.source_url) for item in member.evidence] == ["https://acme.com/"]
+    assert report.merge(ValidationReport(report.facts)).profiles == [record]
+    assert report.merge(report).profiles == [record]
+
+
+def test_profile_of_a_person_who_is_not_kept_is_not_recorded() -> None:
+    result = ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE)
+    later = validate(
+        make_claims(leadership=[leader(linkedin_url=None)]),
+        with_results(make_page(ABOUT_TEXT), result),
+    )
+    first = validate(make_claims(), make_company(ABOUT_PAGE))
+
+    merged = first.merge(later)
+
+    # Both answers name her. The first one's profile, from the website, is in the output.
+    assert [str(m.linkedin_url) for m in merged.facts.leadership] == [
+        str(record.linkedin_url) for record in merged.profiles
+    ]
+    assert merged.profiles == first.profiles
+
+
+def test_profile_on_the_website_counts_more_than_a_search_result() -> None:
+    result = ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE)
+
+    report = validate(make_claims(), with_results(ABOUT_PAGE, result))
+
+    assert str(report.facts.leadership[0].linkedin_url) == "https://www.linkedin.com/in/janedoe"
+    [record] = report.profiles
+    assert (record.origin, str(record.source_url)) == ("company_website", "https://acme.com/")
+    assert record.search_query is None
+
+
+def test_uncertain_search_result_adds_no_profile() -> None:
+    results = [("Jane Doe - CEO - Umbrella | LinkedIn", FOUND_PROFILE)]
+
+    report = validate(
+        make_claims(leadership=[leader(linkedin_url=None)]),
+        with_results(make_page(ABOUT_TEXT), *results),
+    )
+
+    assert report.facts.leadership[0].linkedin_url is None
+
+
+def test_person_known_only_from_a_search_is_not_accepted() -> None:
+    result = ("Mia Wong - CTO - Acme | LinkedIn", "https://www.linkedin.com/in/miawong")
+    claim = leader(name="Mia Wong", role="CTO", quote="Mia Wong - CTO - Acme", linkedin_url=None)
+
+    report = validate(make_claims(leadership=[claim]), with_results(ABOUT_PAGE, result))
+
+    assert report.facts.leadership == []
+    assert "not on the cited page" in reasons(report)
+
+
+def test_search_does_not_decide_between_two_profiles_on_the_website() -> None:
+    profiles = {
+        f"https://www.linkedin.com/in/{name}": "Jane Doe CEO & Co-Founder" for name in ("a", "b")
+    }
+    result = ("Jane Doe - CEO - Acme | LinkedIn", FOUND_PROFILE)
+    claims = make_claims(leadership=[leader(linkedin_url=None)])
+
+    report = validate(claims, with_results(make_page(ABOUT_TEXT, profiles=profiles), result))
+
+    assert report.facts.leadership[0].linkedin_url is None

@@ -3,6 +3,10 @@
 For each company: build the prompt, ask the LLM, check every claim, and ask once
 more about what is missing. Companies are independent. Whatever goes wrong with one
 is recorded in its profile, and the others carry on.
+
+Pages that only a search has found are not part of these requests. If they name leaders
+whom the profile lacks, a request of its own asks about them. A search can therefore add
+leaders, but not change what is found on the website's other pages.
 """
 
 import asyncio
@@ -12,7 +16,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from app.candidates import Group, Person
+from app.candidates import Candidates, Group, Person, find_leaders
 from app.config import Settings
 from app.llm import ContextLengthError, LlmError, LlmResponseError, LlmUsage, OllamaClient
 from app.metrics import (
@@ -23,7 +27,13 @@ from app.metrics import (
     content_metrics,
 )
 from app.pagetext import Source
-from app.prompt import Prompt, build_prompt, number_sources
+from app.prompt import (
+    NOT_A_LEADER,
+    Prompt,
+    build_leader_prompt,
+    build_prompt,
+    number_sources,
+)
 from app.schemas import (
     CompanyDocument,
     CompanyProfile,
@@ -35,6 +45,7 @@ from app.schemas import (
     Section,
     SectionStatus,
 )
+from app.urls import brand_pattern, site_domain
 from app.utils import log_fields
 from app.validator import ValidationReport, score_confidence, validate_claims
 
@@ -60,9 +71,11 @@ class _Extraction:
     """The state of one company's extraction. It stays usable if a step fails."""
 
     document: CompanyDocument
-    sources: list[Source]
+    sources: list[Source]  # The website's own pages.
+    found_sources: list[Source]  # Those that only a search has found.
     report: ValidationReport
     prompt: Prompt | None = None
+    candidates: Candidates = field(default_factory=Candidates)
     usages: list[LlmUsage] = field(default_factory=list)
     has_answer: bool = False
     error: str | None = None
@@ -98,9 +111,12 @@ async def _enrich(
         # See ``app.crawler.failed_document``.
         return _failed_result(document, "Content preparation failed; the log has the reason")
     try:
-        sources = number_sources(document)
+        numbered = number_sources(document)
+        sources = [source for source in numbered if not source.page.found_by_search]
+        found = [source for source in numbered if source.page.found_by_search]
         # Contact addresses are found without the LLM, so they survive its failure.
-        work = _Extraction(document, sources, validate_claims(NO_CLAIMS, document, sources))
+        report = validate_claims(NO_CLAIMS, document, sources)
+        work = _Extraction(document, sources, found, report)
     except Exception as exc:  # One company must never end the others' extraction.
         _log_crash("validation_crashed", document, exc, settings)
         return _failed_result(document, f"Initial validation failed: {type(exc).__name__}")
@@ -111,6 +127,7 @@ async def _enrich(
             work.error = "The website's pages contain no readable text"
         else:
             await _extract(work, client, settings)
+            await _extract_found_leaders(work, client, settings)
     except LlmError as exc:
         work.error = str(exc)
     except Exception as exc:
@@ -140,7 +157,9 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
     missing for good reason, so they are no reason to ask again. If there is a second
     request anyway, it includes the people whom the program recognised.
     """
-    prompt = work.prompt = build_prompt(work.document, work.sources, settings)
+    website = _without_found_pages(work.document)
+    prompt = work.prompt = build_prompt(website, work.sources, settings)
+    work.candidates = prompt.candidates
     shrink = 1.0
     correction = ""
     error: LlmError | None = None
@@ -158,7 +177,7 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
             reply = await client.ask(prompt.messages_with(correction), prompt.schema)
         except ContextLengthError as exc:
             error, shrink = exc, shrink * SHRINK_STEP
-            prompt = work.prompt = build_prompt(work.document, work.sources, settings, shrink)
+            prompt = work.prompt = build_prompt(website, work.sources, settings, shrink)
             continue
         work.usages.append(reply.usage)
         try:
@@ -191,6 +210,48 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
         correction = _explain(missing, report, groups, people)
     if not work.has_answer:
         raise error or LlmResponseError("The LLM gave no answer")
+
+
+def _without_found_pages(document: CompanyDocument) -> CompanyDocument:
+    """Return the document as it would be without a search."""
+    found = {page.source_url for page in document.pages if page.found_by_search}
+    profiles = [m for m in document.linkedin_profiles if m.source_url not in found]
+    pages = [page for page in document.pages if page.source_url not in found]
+    return document.model_copy(update={"pages": pages, "linkedin_profiles": profiles})
+
+
+async def _extract_found_leaders(
+    work: _Extraction, client: OllamaClient, settings: Settings
+) -> None:
+    """Ask once about the leaders whom only pages found by a search name.
+
+    They are an extra. If the request fails, the profile stays as it is, and its candidates
+    show who is missing.
+    """
+    brand = brand_pattern(site_domain(str(work.document.website_url)))
+    found = Candidates(people=tuple(find_leaders(work.found_sources, brand)))
+    people = found.missing_people(work.report.facts)
+    if not people:
+        return
+    known = {person.name for person in work.candidates.people}
+    work.candidates = Candidates(
+        people=(*work.candidates.people, *(p for p in people if p.name not in known)),
+        groups=work.candidates.groups,
+    )
+    url = work.document.website_url
+    logger.info(log_fields("found_leaders_requested", url=url, people=len(people)))
+    prompt = build_leader_prompt(work.document, work.found_sources, people, settings)
+    try:
+        reply = await client.ask(prompt.messages_with(), prompt.schema)
+        work.usages.append(reply.usage)
+        claims = ExtractedClaims.model_validate_json(reply.content)
+    except (LlmError, ValidationError) as exc:
+        logger.warning(log_fields("found_leaders_failed", url=url, error=type(exc).__name__))
+        return
+    confirmed = [claim for claim in claims.leadership if claim.role != NOT_A_LEADER]
+    leaders = NO_CLAIMS.model_copy(update={"leadership": confirmed})
+    sources = [*work.sources, *work.found_sources]
+    work.report = work.report.merge(validate_claims(leaders, work.document, sources))
 
 
 def _without_repeats(claims: ExtractedClaims, facts: ExtractedFacts) -> ExtractedClaims:
@@ -247,8 +308,9 @@ def _build_profile(work: _Extraction) -> CompanyProfile:
     }
     statuses = {name: section.status for name, section in sections.items()}
     crawl = work.document.crawl_metadata
-    coverage = work.prompt.candidates.coverage(facts) if work.prompt else None
-    score, basis = score_confidence(work.report, statuses, crawl, len(work.sources), coverage)
+    readable_pages = len(work.sources) + len(work.found_sources)
+    coverage = work.candidates.coverage(facts)
+    score, basis = score_confidence(work.report, statuses, crawl, readable_pages, coverage)
     return CompanyProfile(
         website_url=work.document.website_url,
         **sections,
@@ -345,7 +407,7 @@ def _build_metrics(work: _Extraction) -> CompanyMetrics:
         llm=LlmMetrics.of(work.usages),
         claims=ClaimMetrics.of(work.report),
         candidates=(
-            CandidateMetrics.of(work.prompt.candidates, work.report.facts) if work.prompt else None
+            CandidateMetrics.of(work.candidates, work.report.facts) if work.prompt else None
         ),
         navigation=work.document.navigation,
     )

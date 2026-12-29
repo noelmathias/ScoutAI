@@ -14,6 +14,7 @@ from app import enricher, llm
 from app.config import Settings
 from app.enricher import CompanyResult, enrich_companies
 from app.llm import OllamaClient
+from app.prompt import NOT_A_LEADER
 from app.schemas import CompanyDocument, CompanyProfile, ProcessingStatus, SectionStatus
 
 FOUND, NOT_FOUND, FAILED = SectionStatus.FOUND, SectionStatus.NOT_FOUND, SectionStatus.FAILED
@@ -336,6 +337,97 @@ def test_second_request_includes_overlooked_people() -> None:
     assert lists["leadership"]["minItems"] == lists["target_audience"]["minItems"] == 1
     assert lists["company_overview"]["maxItems"] == 0
     assert '"Jane Doe" is named in S4' in request_text(server, 1)
+
+
+# --- Pages that only a search has found ----------------------------------------
+
+AGENDA = make_page(
+    "# Agenda\n\nAcme is a conference for investors.\n\nWrite to events@acme.com.\n\n"
+    "John Roe, CTO, Acme\n\nMia Wong, CEO, Umbrella\n\nJane Doe, CEO & Co-Founder, Acme",
+    "https://acme.com/agenda",
+    relevance=80,
+    emails={"events@acme.com": "Write to events@acme.com."},
+    profiles={"https://www.linkedin.com/in/johnroe": "John Roe, CTO, Acme"},
+    found_by_search=True,
+)
+
+
+def leader(name: str, role: str, company: str = "Acme") -> dict[str, Any]:
+    quote = f"{name}, {role}, {company}"
+    return {
+        "source_id": "S2", "quote": quote, "name": name, "role": role, "linkedin_url": None
+    }  # fmt: skip
+
+
+def only_leaders(*leaders: dict[str, Any]) -> dict[str, Any]:
+    lists = ("company_overview", "target_audience", "contact_points")
+    return {**dict.fromkeys(lists, []), "leadership": list(leaders)}
+
+
+def test_leader_on_a_page_found_by_a_search_is_asked_for_separately() -> None:
+    alone = FakeOllama(answer())
+    server = FakeOllama(answer(), only_leaders(leader("John Roe", "CTO")))
+
+    [before] = enrich(alone, make_company(ABOUT_PAGE))
+    [after] = enrich(server, make_company(ABOUT_PAGE, AGENDA))
+
+    # The first request is the same as without a search, so the rest cannot get worse.
+    assert server.requests[0] == alone.requests[0]
+    assert len(server.requests) == 2 and "John Roe" in request_text(server, 1)
+    old, new = before.profile, after.profile
+    assert new.company_overview == old.company_overview
+    assert new.target_audience == old.target_audience
+    assert new.contact_points == old.contact_points
+    jane, john = new.leadership.data
+    assert jane == old.leadership.data[0]
+    assert (john.name, john.role) == ("John Roe", "CTO")
+    assert str(john.linkedin_url) == "https://www.linkedin.com/in/johnroe"
+    assert john.evidence[0].source_url == AGENDA.source_url
+    assert after.metrics.candidates.people == 2 and after.metrics.candidates.left_out == []
+
+
+def test_pages_found_by_a_search_without_a_new_leader_cost_no_request() -> None:
+    page = make_page("Jane Doe, CEO, Acme\n\nMia Wong, CEO, Umbrella", AGENDA.source_url)
+    page = page.model_copy(update={"found_by_search": True})
+    server = FakeOllama(answer())
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, page))
+
+    assert len(server.requests) == 1
+    assert [member.name for member in result.profile.leadership.data] == ["Jane Doe"]
+
+
+def test_speaker_from_another_company_is_rejected_even_if_the_model_claims_it() -> None:
+    claims = only_leaders(leader("John Roe", "CTO"), leader("Mia Wong", "CEO", "Umbrella"))
+
+    [result] = enrich(FakeOllama(answer(), claims), make_company(ABOUT_PAGE, AGENDA))
+
+    assert [m.name for m in result.profile.leadership.data] == ["Jane Doe", "John Roe"]
+    [rejection] = result.metrics.claims.rejections
+    assert rejection.claim == "Mia Wong, CEO"
+
+
+def test_person_whom_the_model_calls_no_leader_is_neither_a_leader_nor_an_error() -> None:
+    claims = only_leaders(leader("John Roe", "CTO") | {"role": NOT_A_LEADER})
+
+    [result] = enrich(FakeOllama(answer(), claims), make_company(ABOUT_PAGE, AGENDA))
+
+    assert [member.name for member in result.profile.leadership.data] == ["Jane Doe"]
+    assert result.metrics.claims.rejections == []
+    assert result.metrics.candidates.left_out == ["leadership: John Roe, CTO"]
+
+
+@pytest.mark.parametrize("reply", [httpx.Response(400), "no JSON", only_leaders()])
+def test_failed_request_about_found_leaders_keeps_the_profile(reply: Any) -> None:
+    server = FakeOllama(answer(), reply)
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, AGENDA))
+
+    assert statuses(result.profile) == [FOUND] * 4
+    assert result.profile.crawl_metadata.processing_status is ProcessingStatus.COMPLETED
+    assert [member.name for member in result.profile.leadership.data] == ["Jane Doe"]
+    assert result.metrics.candidates.left_out == ["leadership: John Roe, CTO"]
+    assert result.metrics.extraction_succeeded and result.metrics.error is None
 
 
 # --- Failures ----------------------------------------------------------------

@@ -133,6 +133,28 @@ class SearchResult(StrictModel):
     query: str
 
 
+class ProfileOrigin(StrEnum):
+    """Where a LinkedIn profile in the output comes from."""
+
+    COMPANY_WEBSITE = "company_website"
+    SEARCH_RESULT = "search_result"
+
+
+class ProfileRecord(StrictModel):
+    """How a leader's LinkedIn profile was found. The profile itself is never opened."""
+
+    name: str
+    linkedin_url: LinkedInProfileUrl
+    origin: ProfileOrigin
+    source_url: HttpUrl | None = Field(
+        description="The page that links it next to the person's name; null for a search result."
+    )
+    search_query: str | None = None
+    search_result_title: str | None = Field(
+        default=None, description="Names the person; it or the snippet names the company."
+    )
+
+
 class AgentTool(StrEnum):
     """The tools between which the planner chooses."""
 

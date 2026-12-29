@@ -51,10 +51,16 @@ _TITLE = re.compile(
     rf"(?<![\w-]){_WORD}(?:(?:\s?[/&,-]\s?|\s+(?:(?:and|of|for)\s+)?){_WORD})*(?![\w-])",
     re.IGNORECASE,
 )
+# Around names in headlines: "Acme Appoints Industry Veteran Jane Doe".
+_IN_HEADLINES = frozenset(
+    "veteran expert leader industry appoints appointed names named announces announced hires"
+    " hired promotes promoted welcomes welcomed joins joined adds taps".split()
+)
 # Capitalised at the beginning of a sentence, but not part of a name.
 _NOT_IN_NAMES = frozenset(
     "the a an our in when then while meet attn and with by from contact as at for to is after"
-    " before today yesterday since both also dear ask email call hello hi about".split()
+    " before today yesterday since both also dear ask email call hello hi about recently"
+    " welcome welcoming introducing".split()
 )
 
 
@@ -132,7 +138,8 @@ def find_people(pages: Sequence[PageText], brand: str) -> list[Person]:
         tried: set[tuple[str, str]] = set()
         for index, text, titles in _places_with_titles(page):
             done: list[str] = []
-            for name in _names_in(text):
+            # Without the company's name, a part of which could look like a person's.
+            for name in _names_in(re.sub(brand, ", ", text, flags=re.IGNORECASE)):
                 if any(name in longer for longer in done):
                     continue  # "M. Doe" is only a part of "Jane M. Doe".
                 if any(_same_person(name, known) for known in people):
@@ -206,13 +213,15 @@ def _names_in(text: str) -> Iterator[str]:
             # Punctuation ends a name, except after initials.
             if any(re.search(r"[^\W\d_]{2,}[.,:;!?)]+$", word) for word in window[:-1]):
                 continue
-            name = " ".join(window).strip(" .,:;!?()\"'“”‘’")
+            name = " ".join(window).strip(" .,:;!?()|•\"'“”‘’–—-")
             parts = re.findall(r"[^\W\d_]+", name.lower())
             if (
                 name[:1].isupper()
                 and is_person_name(name)
                 and parts[0] not in _NOT_IN_NAMES
                 and _TITLE_VOCABULARY.isdisjoint(parts)
+                and _IN_HEADLINES.isdisjoint(parts)
+                and len(parts[-1]) > 1  # "Robert F" is cut off.
             ):
                 yield re.sub(r"['’]s$", "", name)
 

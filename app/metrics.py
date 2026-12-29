@@ -14,7 +14,7 @@ from pydantic import Field, HttpUrl
 from app.candidates import Candidates
 from app.llm import LlmUsage
 from app.prompt import ContentSelection
-from app.schemas import ExtractedFacts, NavigationLog, Score, StrictModel
+from app.schemas import ExtractedFacts, NavigationLog, ProfileRecord, Score, StrictModel
 from app.validator import ValidationReport
 
 COST_NOTE = (
@@ -85,6 +85,10 @@ class ClaimMetrics(StrictModel):
         description="Share of quotations found on the cited page; null without claims."
     )
     added_by_program: int = Field(description="Email addresses that the LLM left out.")
+    linkedin_profiles: list[ProfileRecord] = Field(
+        default_factory=list,
+        description="Where each LinkedIn profile in the output comes from.",
+    )
     rejections: list[RejectedClaim]
 
     @classmethod
@@ -97,6 +101,7 @@ class ClaimMetrics(StrictModel):
             sources_corrected=report.sources_corrected,
             evidence_verification_rate=_rate(report.quotations_verified, report.claims),
             added_by_program=report.added_by_program,
+            linkedin_profiles=report.profiles,
             rejections=[RejectedClaim(**asdict(rejection)) for rejection in report.rejections],
         )
 

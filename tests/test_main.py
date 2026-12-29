@@ -1,6 +1,7 @@
 """Tests for the command-line entry point."""
 
 import json
+import logging
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -341,6 +342,45 @@ def web(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def read(output: Path, name: str) -> Any:
     return json.loads((output / name).read_text(encoding="utf-8"))
+
+
+def test_search_leads_to_a_leader_and_its_failure_harms_nobody_else(
+    monkeypatch: pytest.MonkeyPatch,
+    web: list[str],
+    output: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("SERPAPI_API_KEY", KEY)
+
+    with caplog.at_level(logging.DEBUG):
+        assert main(["--enrich", *COMPANIES]) == 0
+
+    profiles = [CompanyProfile.model_validate(item) for item in read(output, "output.json")]
+    acme, broken, other = profiles
+    # Mia Wong is only named by a search result, so the claim is rejected.
+    [leader] = acme.leadership.data
+    assert (leader.name, leader.role, str(leader.linkedin_url)) == ("Jane Doe", "CEO", JANE)
+    assert str(leader.evidence[0].source_url) == "https://acme.com/blog/start"
+    for profile in (broken, other):
+        assert profile.leadership.data == []
+        assert profile.company_overview.data and profile.contact_points.data
+        assert profile.crawl_metadata.processing_status == "completed"
+
+    assert sum("broken" in query for query in web) == 1  # The other companies went on.
+    assert sum("acme.org" in query for query in web) >= 1
+    assert not any("linkedin.com" in url for url in WebBrowser.requests)
+    metrics = read(output, "metrics.json")
+    [profile] = metrics["companies"][0]["claims"]["linkedin_profiles"]
+    assert (profile["name"], profile["origin"]) == ("Jane Doe", "search_result")
+    assert profile["search_query"] == 'site:linkedin.com/in "Jane Doe" "acme"'
+    assert metrics["totals"]["searches"] == len(web)
+    tools = [action["tool"] for action in metrics["companies"][0]["navigation"]["actions"]]
+    assert tools[:4] == ["visit_page", "search_google", "search_google", "visit_page"]
+
+    written = "".join(path.read_text(encoding="utf-8") for path in output.iterdir())
+    captured = capsys.readouterr()
+    assert KEY not in written + captured.out + captured.err + caplog.text
 
 
 def test_without_a_key_only_the_websites_are_used(web: list[str], output: Path) -> None:

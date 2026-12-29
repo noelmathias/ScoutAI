@@ -3,10 +3,12 @@
 Company websites name many people who do not work there: customers in testimonials,
 investors, partners. They often have impressive titles, and stand close to the
 company's own name. A name, a title and the company on the same page therefore prove
-nothing. ``find_statement`` looks for one of three things instead:
+nothing. ``find_statement`` looks for one of four things instead:
 
 * a statement that ties the title to the company: "Jane Doe, General Counsel of Acme",
   "Acme's CEO, Jane Doe";
+* a sentence that announces the job and names the company as the employer: "Acme is excited
+  to welcome Jane Doe as its CTO", "Jane Doe joined Acme as CTO";
 * a name card, meaning a name and a title in adjacent lines, under a heading such as
   "Leadership" or "The founders";
 * a name card whose own text says so: "Jane Doe / CTO / Jane started Acme in 2014".
@@ -17,11 +19,13 @@ partners, nor right after a quotation.
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.pagetext import WORD, PageText, sentences, words_pattern
 
 MAX_CARD_LINE_WORDS = 12  # Longer lines are prose, not part of a name card.
 MAX_BIOGRAPHY_BLOCKS = 4
+MAX_ANNOUNCEMENT_CHARS = 600
 
 # Words that may stand between a name and its title. Anything else, such as another
 # person's name or a verb, means that the title may belong to someone else.
@@ -31,7 +35,8 @@ _LINKING_WORDS = frozenset(
 )
 # "Jane Doe and the CEO" are two people, and "John Roe, CEO, and Jane Doe" as well.
 _SEPARATING_WORDS = frozenset(["and", "by", "for"])
-_PRONOUNS = re.compile(r"\((she|he|they)/\w+(/\w+)?\)", re.IGNORECASE)
+# "Jane Doe (she/her) is" and, as the cleaned text writes a link, "Jane Doe (https://...) is".
+_NAME_NOTE = r"\((?:(?:she|he|they)/\w+(?:/\w+)?|https?://[^\s()]+)\)"
 TITLE_WORDS = frozenset(
     "ceo cto cfo coo cmo cpo cro cio ciso cso chief officer executive founder cofounder co"
     " founding president vice vp svp evp senior head director managing manager general counsel"
@@ -98,7 +103,9 @@ def is_person_name(name: str) -> bool:
     if not _JOB_WORDS.isdisjoint(parts) or parts <= TITLE_WORDS:
         return False
     return all(
-        not word[0].islower() or word.lower().strip(".") in _NAME_PARTICLES for word in words
+        (not word[0].islower() or word.lower().strip(".") in _NAME_PARTICLES)
+        and re.search(r"[^\W_]", word)  # Not an arrow or a dash.
+        for word in words
     )
 
 
@@ -133,6 +140,9 @@ def find_statement(name: str, role: str, page: PageText, brand: str) -> Statemen
     for index, block in enumerate(page.blocks):
         if not re.search(words_pattern(name), block.text):
             continue
+        for sentence in sentences(block.text):
+            if title := _announced_title(name, role, sentence, brand):
+                return Statement(role=title, quotes=[sentence])
         for text, is_card in _texts_about(name, index, page):
             try:
                 span = _find_title(name, role, text, brand)
@@ -177,8 +187,11 @@ def _find_title(name: str, role: str, text: str, brand: str) -> tuple[int, int]:
         name_first = person.end() <= start
         between = text[person.end() : start] if name_first else text[end : person.start()]
         between = re.sub(rf"{brand}(['’]s?)?", "company", between, flags=re.IGNORECASE)
-        words = WORD.findall(_PRONOUNS.sub(" ", between).lower())
+        words = WORD.findall(re.sub(_NAME_NOTE, " ", between, flags=re.I).lower())
         next_to_name = words[:1] if name_first else words[-1:]
+        # "Acme's CEO and the author Jane Doe" are two people.
+        if not name_first and re.search(r"\band (the|an?|its|our|their)\b", " ".join(words)):
+            continue
         if _SEPARATING_WORDS.isdisjoint(next_to_name) and all(
             word in _LINKING_WORDS or word in TITLE_WORDS for word in words
         ):
@@ -211,9 +224,9 @@ def _state_company(text: str, span: tuple[int, int], brand: str) -> list[str]:
     more_title = r"(?:\s*(?:,|&|/|and)\s*(?:the\s)?[\w-]+(?:\s[\w-]+)?)?"
     link = r"\s*(?:,|\||\(|[-–—]|@|\bat\b|\bof\b|\bfor\b)\s*(?:the\s)?"
     # Not "Acme customer and CEO", "CEO of Acme customer Phoenix" or "CEO of Acme's partner".
-    outsider = r"\s+(?:customers?|clients?|users?|partners?|investors?|resellers?)\b"
+    outsider = r"\s+(?:new\s+)?(?:customers?|clients?|users?|partners?|investors?|resellers?)\b"
     owned = re.search(
-        rf"({brand})(?:['’]s?)?(?!{outsider}),?\s+(?:[\w-]+\s+(?:and|&)\s+)?$",
+        rf"({brand})(?:['’]s?)?(?!{outsider}),?\s+(?:new\s+)?(?:[\w-]+\s+(?:and|&)\s+)?$",
         before,
         re.IGNORECASE,
     )
@@ -226,6 +239,141 @@ def _state_company(text: str, span: tuple[int, int], brand: str) -> list[str]:
     if elsewhere and elsewhere[1].lower() not in TITLE_WORDS:
         raise NotConfirmed("the job is at another organisation")
     return []
+
+
+# --- Announcements -----------------------------------------------------------
+#
+# "Acme is excited to welcome Jane Doe as its CTO" names the company as the employer. "Acme
+# helped Phoenix welcome Jane Doe as its CTO" does not, and differs by two words only. All
+# words between the company, the person and the title therefore have to be known ones.
+
+_TO_ANNOUNCE = (
+    r"(?:(?:is|are|has|have|today|now|also|just|recently|officially|very|so|proud|excited"
+    r"|thrilled|pleased|delighted|happy|glad|honou?red|to|announces?|announced|that|it)\s+)*"
+)
+_WELCOMES = (
+    r"(?:welcom(?:es?|ed|ing)|hire[sd]?|promote[sd]?|appoint(?:s|ed)?|name[sd]?"
+    r"|announc(?:es?|ed|ing)"
+    r"|(?:announc(?:es?|ed|ing)\s+)?(?:the|its)\s+(?:appointment|hiring|hire|promotion)\s+of)"
+)
+_APPOINTS = r"(?:promote[sd]?|appoint(?:s|ed)?|name[sd]?)"
+_HAS_JOINED = (
+    r"(?:(?:has|have|is|just|recently|officially|now)\s+)*(?P<verb>join(?:s|ed|ing))"
+)
+_AS = (
+    r"\s+(?:as|to\s+(?:serve\s+as|(?:the|its)\s+(?:role|position)\s+of)"
+    r"|in\s+the\s+(?:role|position)\s+of)"
+)
+_ITS_NEW = (
+    r"(?:\s+(?:its|our|their|(?:the\s+)?company['’]s|the|an?|new|newest|first|first-ever"
+    r"|next))*\s+"
+)
+# "Acme, the voice platform, ..." and "Jane Doe, formerly CTO of Phoenix, ...", but not "Acme,
+# the voice platform, and Phoenix, the bank, ..."
+_COMPANY_ASIDE = (
+    r"(?:,\s+(?:an?|the)\s(?:(?!,\s+and\s+(?-i:[A-Z]))[^;:\"“”]){1,150}?,)?"
+)
+_PERSON_ASIDE = (
+    r"(?:,\s+(?:an?|the|who|former(?:ly)?|previously|most recently)\s[^;:\"“”]{1,150}?,)?"
+)
+# "Enterprise software veteran Jane Doe": words in small letters, none of which can make the
+# title someone else's, as in "a successor to Jane Doe" or "a customer hires Jane Doe".
+_DESCRIPTION = (
+    r"(?:(?!(?:of|to|for|by|from|with|and|or|than|at|in|on|as|that|who|after|replac\w+"
+    r"|succe\w+|hir(?:e|es|ed|ing)|nam(?:es?|ed|ing)|appoint\w*|promot\w+|welcom\w+|customers?"
+    r"|clients?|partners?|investors?)\b)(?-i:[a-z][\w-]*|[A-Z]{2,}|SaaS)\s+){0,5}"
+)
+# "John Roe and Jane Doe joined Acme as CEO and CTO": it is not clear who is what.
+_ONE_OF_SEVERAL = re.compile(rf"(?:\b(?:and|or)|&)\s+{_DESCRIPTION}$", re.IGNORECASE)
+# The company's own team, but not "its customer Phoenix".
+_ITS_TEAM = (
+    r"(?:us|(?:its|our|the)\s+(?:(?!(?:customer|client|partner|investor)s?\b)\w+\s+){0,2}?"
+    r"(?:team|company))"
+)
+# With any of these before it, the company is not the one that acts.
+_NOT_ACTING = re.compile(
+    r"\b(?:to|at|with|for|by|from|of|in|on|and|or|than|via|like|unlike|as)\s+(?:the\s+)?$",
+    re.IGNORECASE,
+)
+_NOT_CERTAIN = re.compile(
+    r"\b(?:if|whether|not|never|would|could|might|may|should|rumou?r\w*|allegedly|hopes?"
+    r"|imagine|until|before|when|once|had)\b",
+    re.IGNORECASE,
+)
+_NO_LONGER = re.compile(
+    r"\b(?:until|later|now|then|before|left|leaving|promoted|became|since|stepped|departed"
+    r"|resigned|retired|went on|former(?:ly)?|moved)\b",
+    re.IGNORECASE,
+)
+# What may follow the title. "As the CTO search began" is about something else, and
+# "as CEO of the Year" or "as CTO for Asia" are other titles.
+_AFTER_TITLE = (
+    r"\s*(?:$|[.!?;:)\"”–—]|\(|,(?!\s*[A-Z])"
+    r"|\s(?:and|to|in|on|with|after|from|who|where|this|last|earlier|today|following|as|he|she"
+    r"|they|leading|responsible|effective|reporting|overseeing|bringing|based)\b)"
+)
+_MORE_TITLES = re.compile(rf"(?:(?:{'|'.join(sorted(TITLE_WORDS))}|and|&)[\s,/-]+)*", re.IGNORECASE)
+
+
+@lru_cache(maxsize=64)
+def _announcements(brand: str) -> list[tuple[re.Pattern[str], re.Pattern[str]]]:
+    """Return what may stand before and after the person's name, in pairs."""
+    company = rf"(?P<company>{brand})"
+    acts = rf"{company}{_COMPANY_ASIDE}\s+{_TO_ANNOUNCE}"
+    joined = rf"^{_PERSON_ASIDE}\s+{_HAS_JOINED}\s+"
+    own_team = r"(?:\s+(?:(?:leadership|executive)\s+)?team)?(?:\s+in\s+(?:\w+\s+)?\d{4})?"
+    pairs = [
+        (rf"{acts}(?P<verb>{_WELCOMES})\s+{_DESCRIPTION}$", rf"^{_AS}{_ITS_NEW}"),
+        # Only with these, because Acme can also "hire Jane Doe to partner with customers".
+        (rf"{acts}(?P<verb>{_APPOINTS})\s+{_DESCRIPTION}$", rf"^(?:\s+to)?{_ITS_NEW}"),
+        (r"$", rf"{joined}(?:the\s+)?{company}{own_team}{_AS}{_ITS_NEW}"),
+        # The company is the one that announces it, or that the title belongs to.
+        (rf"{acts}{_DESCRIPTION}$", rf"{joined}{_ITS_TEAM}{_AS}{_ITS_NEW}"),
+        (r"$", rf"{joined}{_ITS_TEAM}{_AS}\s+(?:the\s+)?{company}['’]s?{_ITS_NEW}"),
+    ]
+    return [(re.compile(b, re.IGNORECASE), re.compile(a, re.IGNORECASE)) for b, a in pairs]
+
+
+def _announced_title(name: str, role: str, sentence: str, brand: str) -> str | None:
+    """Return the title that a sentence says the company has given to the person."""
+    if len(sentence) > MAX_ANNOUNCEMENT_CHARS:
+        return None
+    for person in re.finditer(words_pattern(name), sentence):
+        before = sentence[: person.start()]
+        note = re.match(rf"\s+{_NAME_NOTE}", sentence[person.end() :], re.IGNORECASE)
+        rest = person.end() + (note.end() if note else 0)
+        for beginning, ending in _announcements(brand):
+            subject, link = beginning.search(before), ending.search(sentence[rest:])
+            if not subject or not link:
+                continue
+            words = subject.groupdict() | link.groupdict()
+            if (
+                is_name_like(words["company"])
+                # In a headline in capitals, one cannot tell where a name begins.
+                and words["verb"].islower()
+                and not (subject[0] and _NOT_ACTING.search(before[: subject.start()]))
+                and not _ONE_OF_SEVERAL.search(before)
+                and not _NOT_CERTAIN.search(before)
+                and (title := _title_at(rest + link.end(), role, sentence, brand))
+            ):
+                return title
+    return None
+
+
+def _title_at(position: int, role: str, sentence: str, brand: str) -> str | None:
+    """Return the whole title that begins here, if the claimed one is a part of it."""
+    claimed = re.search(words_pattern(role), sentence[position:], re.IGNORECASE)
+    if not claimed or not _MORE_TITLES.fullmatch(sentence[position : position + claimed.start()]):
+        return None
+    start, end = _whole_title(sentence, *(position + index for index in claimed.span()))
+    after = sentence[end:]
+    if _NO_LONGER.search(after):
+        return None
+    at_company = re.match(rf"\s+(?:at|of)\s+{brand}(?!['’])", after, re.IGNORECASE)
+    return sentence[start:end] if at_company or re.match(_AFTER_TITLE, after) else None
+
+
+# --- Name cards --------------------------------------------------------------
 
 
 def _confirm_card(name: str, index: int, page: PageText, brand: str) -> list[str]:

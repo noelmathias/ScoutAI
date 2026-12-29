@@ -201,6 +201,107 @@ def test_other_texts_are_not_person_names(name: str) -> None:
     assert not is_person_name(name)
 
 
+# --- Announcements -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("role", "text"),
+    [
+        ("SVP of Engineering", "Acme is excited to welcome Jane Doe as its SVP of Engineering."),
+        ("Chief Financial Officer", "Acme welcomes Jane Doe as Chief Financial Officer."),
+        ("VP of Product", "A few months ago, Jane Doe joined Acme as VP of Product."),
+        ("SVP of Engineering", "Meet Jane Doe, Acme’s New SVP of Engineering"),
+        ("CTO", "We are happy to say that Jane Doe has joined Acme as our new CTO (Technology)."),
+        ("CTO", "Jane Doe, formerly CEO of Phoenix, joins the Acme leadership team as CTO."),
+        ("CTO", "Acme, the voice platform, today announced the appointment of Jane Doe as CTO."),
+        ("CTO", "Acme, a tool for sales, support, and marketing, has named Jane Doe CTO."),
+        ("CTO", "Acme has promoted Jane Doe (https://www.linkedin.com/in/jane) to CTO."),
+        ("CTO", "Acme named enterprise SaaS veteran Jane Doe CTO."),
+        ("CTO", "Acme announced Jane Doe as the company’s next CTO."),
+        ("CTO", "Acme today announced Jane Doe has joined its product team as the CTO."),
+        ("CTO", "We are thrilled that Jane Doe has joined us as Acme’s first CTO."),
+    ],
+)
+def test_announcement_that_names_the_company_as_employer_is_accepted(role: str, text: str) -> None:
+    statement = find("Jane Doe", role, f"# News\n\nSomething else.\n\n{text}")
+
+    assert statement.role == role
+    assert statement.quotes == [text]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Another employer.
+        "Phoenix is excited to welcome Jane Doe as its CTO.",
+        "Acme helped Phoenix welcome Jane Doe as its CTO.",
+        "Acme customer Phoenix welcomed Jane Doe as its CTO.",
+        "Acme’s partner Phoenix named Jane Doe CTO.",
+        "An investor in Acme named Jane Doe as CTO.",
+        "Phoenix, a partner of Acme, today announced the appointment of Jane Doe as CTO.",
+        "Phoenix, an Acme portfolio company, appoints Jane Doe as CTO.",
+        "Acme welcomed Jane Doe as CTO of Phoenix.",
+        "Acme welcomed Jane Doe, CTO of Phoenix, as its guest.",
+        "Jane Doe joined Phoenix as CTO after a demo of Acme.",
+        "Jane Doe joined Acme customer Phoenix as CTO.",
+        "Acme today announced that Jane Doe has joined its customer team Phoenix as CTO.",
+        # The employer is not named.
+        "We are excited to welcome Jane Doe as our CTO.",
+        "Jane Doe has joined the team as our new CTO.",
+        # Another person's title.
+        "Acme named John Roe successor to Jane Doe as CTO.",
+        "Acme welcomed John Roe and Jane Doe as CTO.",
+        "Acme has hired someone succeeding Jane Doe as CTO.",
+        "Acme welcomed Jane Doe as assistant to the CTO.",
+        "John Roe and Jane Doe joined Acme as CEO and CTO.",
+        "John Roe and engineer Jane Doe joined Acme as CEO and CTO.",
+        "Acme welcomed feedback after hiring Jane Doe as CTO.",
+        "Acme announced customer hires Jane Doe as CTO.",
+        "Acme, the voice platform, and Phoenix, the bank, welcome Jane Doe as CTO.",
+        "Jane Doe joined Acme as CTO John Roe left.",
+        "Jane Doe joined Acme as the CTO search began.",
+        # Another title.
+        "Acme named Jane Doe CTO of the Year.",
+        "Jane Doe joined Acme as CTO for Asia.",
+        # No longer, not yet, or not at all.
+        "Jane Doe joined Acme as CTO in 2019 and left in 2023.",
+        "Jane Doe joined Acme as CTO and later became an advisor.",
+        "It would help if Jane Doe joined Acme as CTO.",
+        "Jane Doe has not joined Acme as CTO.",
+        "Jane Doe will join Acme as CTO.",
+        # The word, not the company.
+        "To reach the acme, the acme named Jane Doe CTO.",
+    ],
+)
+def test_similar_sentence_that_is_no_proof_is_rejected(text: str) -> None:
+    with pytest.raises(NotConfirmed):
+        find("Jane Doe", "CTO", f"# News\n\nSomething else.\n\n{text}")
+
+
+def test_task_is_not_taken_for_a_title() -> None:
+    with pytest.raises(NotConfirmed):
+        find("Jane Doe", "Partner", "Acme hired Jane Doe to partner with customers.")
+
+
+def test_byline_does_not_name_the_company() -> None:
+    with pytest.raises(NotConfirmed):
+        find("Jane Doe", "CEO", "# Our new product\n\nJane Doe CEO and Co-Founder\n\nToday, ...")
+
+
+def test_announced_title_is_given_in_full() -> None:
+    text = "Acme is excited to welcome Jane Doe as its interim Vice President of Sales."
+
+    assert find("Jane Doe", "President", text).role == "interim Vice President of Sales"
+
+
+def test_person_next_to_another_title_is_not_its_holder() -> None:
+    text = "Meet Jane Doe, Acme's New CTO and The Mary Major Everyone Knows"
+
+    assert find("Jane Doe", "CTO", text).role == "CTO"
+    with pytest.raises(NotConfirmed):
+        find("Mary Major", "CTO", text)
+
+
 @pytest.mark.parametrize(
     "role",
     [
@@ -219,3 +320,9 @@ def test_leading_roles(role: str) -> None:
 )  # fmt: skip
 def test_other_jobs_do_not_lead_the_company(role: str) -> None:
     assert not is_leading_role(role)
+
+
+def test_symbols_are_no_part_of_a_name() -> None:
+    assert is_person_name("Jane Doe")
+    assert not is_person_name("REPLAY ↗ Jane Doe")
+    assert not is_person_name("— Jane Doe")

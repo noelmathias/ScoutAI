@@ -5,8 +5,9 @@ import time
 import pytest
 from builders import make_claims, make_company, make_page
 
-from app.candidates import Candidates, find_candidates
+from app.candidates import Candidates, find_candidates, find_people
 from app.config import Settings
+from app.pagetext import PageText, Source
 from app.prompt import build_prompt, number_sources
 from app.schemas import ExtractedFacts, PageDocument
 from app.urls import brand_pattern
@@ -91,6 +92,34 @@ def test_people_on_customer_pages_are_no_candidates() -> None:
     assert find(page).people == ()
 
 
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("Acme is excited to welcome Jane Doe as its SVP of Engineering.", ["Jane Doe"]),
+        ("Recently Jane Doe joined Acme as VP of Product.", ["Jane Doe"]),
+        ("Jane Doe - CEO and Co-Founder at Acme", ["Jane Doe"]),
+        ("Acme CEO Jane Doe— on stage", ["Jane Doe"]),
+        ("Introducing Jane Doe, Chief Technology Officer at Acme", ["Jane Doe"]),
+        # Headlines, from which no name can be told for certain.
+        ("Acme Appoints Jane Doe as Chief Technology Officer", []),
+        ("Acme Appoints Industry Veteran Jane Doe Chief Technology Officer", []),
+        ("Phoenix Appoints Founder and CEO of Acme, Robert F. Roe, to Its Board", []),
+        ("Meet Jane Doe, Acme's New CFO and The Numbers Leader Betting Big", ["Jane Doe"]),
+    ],
+)
+def test_only_the_name_is_taken_from_an_announcement(text: str, names: list[str]) -> None:
+    assert [person.name for person in find(text).people] == names
+
+
+def test_part_of_the_company_name_is_no_person() -> None:
+    page = make_page("The CEO of Vista Equity Partners, Jane Doe, agrees.", "https://vista.com/")
+    brand = brand_pattern("vistaequitypartners.com")
+
+    people = find_people([PageText(Source("S1", page))], brand)
+
+    assert [person.name for person in people] == ["Jane Doe"]
+
+
 def test_person_on_several_pages_is_one_candidate() -> None:
     people = find(
         "Jane Doe, CEO of Acme", "## Leadership\n\nJane M. Doe\n\nCEO & Founder", CONTACT_PAGE
@@ -120,6 +149,7 @@ MANY_PAIRS = "\n\n".join(
         "\n\n".join(f"Jane{n} Doe{n}\n\nCEO" for n in range(2000)),
         "for developers and " * 5000,
         "VP of Engineering and Head of Sales, " * 2000,
+        ("Jane Doe, the CTO, who " * 20 + "joined Acme as CTO. ") * 60,
     ],
 )
 def test_no_page_can_stall_the_search(text: str) -> None:
