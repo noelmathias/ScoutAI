@@ -61,15 +61,6 @@ def brand_pattern(domain: str) -> str:
     return r"(?<!\w)" + r"[\s-]?".join(map(re.escape, letters)) + r"(?!\w)"
 
 
-def is_company_address(email: str, domain: str) -> bool:
-    """Accept addresses at the company's domain, and at domains with its name."""
-    host = email.rpartition("@")[2]
-    ours, theirs = brand_name(domain), brand_name(host)
-    # A longer name, such as acmehq.com. Short names are part of many others.
-    is_variant = len(ours) >= 4 and (theirs.startswith(ours) or theirs.endswith(ours))
-    return host.endswith(f".{domain}") or ours == theirs or is_variant
-
-
 def is_in_scope(url: str, domain: str) -> bool:
     """Tell whether a URL is on the domain itself or one of its subdomains."""
     host = urlsplit(url).hostname or ""

@@ -22,6 +22,7 @@ from typing import TypeVar
 from pydantic import ValidationError
 
 from app.candidates import Group, find_groups
+from app.contacts import judge_address
 from app.highlights import OWN_STAFF, PAPERWORK, is_customer_story
 from app.leadership import NotConfirmed, find_statement
 from app.leads import find_profile
@@ -35,6 +36,7 @@ from app.schemas import (
     CompanyOverview,
     ConfidenceBasis,
     ContactClaim,
+    ContactDomain,
     ContactPoint,
     CrawlMetadata,
     EmailMention,
@@ -49,7 +51,8 @@ from app.schemas import (
     SentenceClaim,
     TeamMember,
 )
-from app.urls import brand_pattern, is_company_address, site_domain
+from app.segments import classify_segment
+from app.urls import brand_pattern, site_domain
 
 MIN_QUOTE_WORDS = 3
 MIN_MOVED_QUOTE_WORDS = 5  # Shorter ones may be on another page by coincidence.
@@ -296,12 +299,14 @@ class _Validator:
             reason = "the quotation is about a single customer"
         if reason:
             page, quote = self._find_audience(segment, page, reason)
+        evidence = [
+            Evidence(source_url=page.url, quote=quote),
+            *self._statements_elsewhere(segment, page),
+        ][:MAX_SEGMENT_EVIDENCE]
         return AudienceSegment(
             segment=segment[0].upper() + segment[1:],
-            evidence=[
-                Evidence(source_url=page.url, quote=quote),
-                *self._statements_elsewhere(segment, page),
-            ][:MAX_SEGMENT_EVIDENCE],
+            kind=classify_segment(segment, [item.quote for item in evidence]),
+            evidence=evidence,
         )
 
     @cached_property
@@ -351,11 +356,25 @@ class _Validator:
         email = claim.email.strip().lower()
         if email not in {mention.email for mention in self._document.emails}:
             raise NotConfirmed("the address was not found on any page")
-        if not is_company_address(email, self._domain):
+        if self._domain_of(email) is None:
             raise NotConfirmed("the address belongs to another organisation")
         if email not in {found.strip(".-").lower() for found in EMAIL.findall(quote)}:
             raise NotConfirmed("the quotation does not contain the address")
-        return ContactPoint(email=email, evidence=[Evidence(source_url=page.url, quote=quote)])
+        return self._contact_point(email, Evidence(source_url=page.url, quote=quote))
+
+    def _domain_of(self, email: str) -> ContactDomain | None:
+        """Judge an address by everything that the website says about it."""
+        on_pages = (m for p in self._document.pages if not p.found_by_search for m in p.emails)
+        mentions = (m for m in (*self._document.emails, *on_pages) if m.email == email)
+        return judge_address(mentions, self._domain)
+
+    def _contact_point(self, email: str, evidence: Evidence) -> ContactPoint:
+        domain = self._domain_of(email)
+        return ContactPoint(
+            email=email,
+            domain=None if domain is ContactDomain.COMPANY else domain,
+            evidence=[evidence],
+        )
 
     def _complete(self, contacts: list[ContactPoint]) -> list[ContactPoint]:
         """Add the company's addresses that the LLM left out.
@@ -365,17 +384,15 @@ class _Validator:
         known = {contact.email for contact in contacts}
         pages = {page.url: page for page in self._pages.values()}
         missing = [
-            ContactPoint(
-                email=mention.email,
-                evidence=[
-                    Evidence(
-                        source_url=mention.source_url,
-                        quote=_line_with(mention, pages.get(mention.source_url)),
-                    )
-                ],
+            self._contact_point(
+                mention.email,
+                Evidence(
+                    source_url=mention.source_url,
+                    quote=_line_with(mention, pages.get(mention.source_url)),
+                ),
             )
             for mention in self._document.emails
-            if mention.email not in known and is_company_address(mention.email, self._domain)
+            if mention.email not in known and self._domain_of(mention.email)
         ]
         self._report.added_by_program = len(missing)
         return contacts + missing

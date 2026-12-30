@@ -13,8 +13,8 @@
   },
   "fingerprints": {
     "gold_dataset": "008e4a559d5e66c1f653c0b1961f10107219aedfe26a8fd4317ec11cf67537ce",
-    "predictions": "df2d04a0679355ccbccede2d45936eb89d5ac10deaec605f57ee0035cc08b259",
-    "captured_pages": "bad9036226f4f4e10ea0ee72f519fdcd9296bf035597c5255e00ad637f148d35"
+    "predictions": "d70ca76cff5d900cf8d7560942ae1b7e90304a3b7c9c9f17c80f6f15fb398b9a",
+    "captured_pages": "d8eaa8f6c904ac8e5488f7f034e68cbc1b7aec20422882a324a4395a91aa72ec"
   },
   "companies_not_in_benchmark": [],
   "micro": {
@@ -1038,24 +1038,6 @@
         "company": "vapi.ai",
         "field": "leader_name",
         "person": null,
-        "value": "Jayson Noland",
-        "verdict": "correct",
-        "reason": null,
-        "fact_id": "vapi-leader-jayson-noland"
-      },
-      {
-        "company": "vapi.ai",
-        "field": "leader_title",
-        "person": "Jayson Noland",
-        "value": "CFO",
-        "verdict": "correct",
-        "reason": null,
-        "fact_id": "vapi-title-jayson-noland"
-      },
-      {
-        "company": "vapi.ai",
-        "field": "leader_name",
-        "person": null,
         "value": "Jeff Liu",
         "verdict": "correct",
         "reason": null,
@@ -1069,6 +1051,24 @@
         "verdict": "correct",
         "reason": null,
         "fact_id": "vapi-title-jeff-liu"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_name",
+        "person": null,
+        "value": "Jayson Noland",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-leader-jayson-noland"
+      },
+      {
+        "company": "vapi.ai",
+        "field": "leader_title",
+        "person": "Jayson Noland",
+        "value": "CFO",
+        "verdict": "correct",
+        "reason": null,
+        "fact_id": "vapi-title-jayson-noland"
       },
       {
         "company": "vapi.ai",

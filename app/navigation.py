@@ -25,6 +25,7 @@ from app.browser import Link
 from app.config import Settings
 from app.gaps import Findings
 from app.leads import FoundPage, PageKind
+from app.pagination import find_next_page, is_page_link, split_page_number
 from app.schemas import (
     InformationNeed,
     NavigationAction,
@@ -49,7 +50,14 @@ from app.urls import (
 REPEAT_CATEGORY_PENALTY = 15  # Per page already chosen from the category, for variety.
 COVERED_PENALTY = 40  # For pages about something that has already been found.
 FOUND_SCORE = 80  # The relevance of a page that a search has found.
+MAX_NEXT_PAGES = 2  # After the first page of a list.
 MAX_LEADS = 3  # People from search results whom the program looks for on the website.
+
+# The lists whose next pages can name more leaders, and how useful those are.
+_NEXT_TEAM_PAGE = Relevance(80, "next team page", is_hint=True)
+_NEXT_NEWS_PAGE = Relevance(30, "next news page", is_hint=True)
+_NEXT_PAGES = {"team": _NEXT_TEAM_PAGE, "press": _NEXT_NEWS_PAGE, NEWS_INDEX: _NEXT_NEWS_PAGE}
+_INDEXES = {NEWS_INDEX, _NEXT_NEWS_PAGE.category}
 
 # Which pages usually have what. Careers pages are about none of it in particular.
 _SUBJECTS = {
@@ -62,6 +70,8 @@ _SUBJECTS = {
     "pricing": {InformationNeed.TARGET_AUDIENCE},
     "customers": {InformationNeed.TARGET_AUDIENCE},
     NEWS_INDEX: {InformationNeed.LEADERSHIP},
+    _NEXT_TEAM_PAGE.category: {InformationNeed.LEADERSHIP},
+    _NEXT_NEWS_PAGE.category: {InformationNeed.LEADERSHIP},
 }
 
 
@@ -79,14 +89,18 @@ class Frontier:
         self._done: set[str] = set()
         self._chosen: Counter[str] = Counter()
         self._scores: dict[str, int] = {}
+        # What a list's next page is worth, and how many came before it, by the current page.
+        self._lists: dict[str, tuple[Relevance, int]] = {}
 
     def add(self, links: Iterable[Link]) -> int:
         """Queue the relevant in-scope links that are new, and return their number."""
         before = len(self._waiting)
         for link in links:
             url = normalize_url(link.url)
-            if url is None or not is_in_scope(url, self._domain):
+            if url is None or not is_in_scope(url, self._domain) or is_page_link(link, url):
                 continue
+            first_page, number = split_page_number(url)
+            url = first_page if number == 1 else url
             relevance = score_link(url, link.text, self._domain) or score_hint(
                 url, link.text, self._domain
             )
@@ -97,6 +111,28 @@ class Frontier:
             if known is None or relevance.score > known[1].score:
                 self._waiting[key] = (url, relevance)
         return len(self._waiting) - before
+
+    def add_next_page(self, links: Iterable[Link], requested: str, url: str) -> int:
+        """Queue the next page of a team or news list, and return how many are new: 0 or 1.
+
+        ``requested`` is the page as it was handed out, and ``url`` is where it led to.
+        """
+        relevance, depth = self._lists.get(page_key(requested), (None, 0))
+        if relevance is None or depth >= MAX_NEXT_PAGES:
+            return 0
+        following = find_next_page(links, url)
+        if (
+            following is None
+            or not is_in_scope(following, self._domain)
+            or is_excluded(following, self._domain)
+        ):
+            return 0
+        key = page_key(following)
+        if key in self._done or key in self._waiting:
+            return 0
+        self._waiting[key] = (following, relevance)
+        self._lists[key] = (relevance, depth + 1)
+        return 1
 
     def add_results(self, results: Iterable[SearchResult]) -> int:
         """Queue the pages of the website that a search has found and that may name leaders."""
@@ -165,7 +201,7 @@ class Frontier:
         """
         scored = []
         for url, relevance in self._waiting.values():
-            if relevance.category == NEWS_INDEX and not indexes:
+            if relevance.category in _INDEXES and not indexes:
                 continue
             is_covered = missing is not None and _is_covered(relevance.category, missing)
             value = self._value(relevance)
@@ -185,6 +221,9 @@ class Frontier:
             self.mark_done(url)
             self._chosen[relevance.category] += 1
             self._scores[url] = relevance.score
+            is_article = relevance.is_hint and relevance.category != NEWS_INDEX
+            if not is_article and (following := _NEXT_PAGES.get(relevance.category)):
+                self._lists.setdefault(page_key(url), (following, 0))
         return url
 
     def score_of(self, url: str) -> int:

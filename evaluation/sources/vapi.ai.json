@@ -3,8 +3,8 @@
  "pages": [
   {
    "url": "https://docs.vapi.ai/support",
-   "captured_on": "2026-12-29",
-   "looked_for": "a87e26c26da34db3",
+   "captured_on": "2026-12-30",
+   "looked_for": "0f71835f7b34072b",
    "quotations": [
     {
      "text": "Contact support at support@vapi.ai",
@@ -35,8 +35,8 @@
   },
   {
    "url": "https://vapi.ai/",
-   "captured_on": "2026-12-29",
-   "looked_for": "c988bb47bb7730a1",
+   "captured_on": "2026-12-30",
+   "looked_for": "e376243583a30fb0",
    "quotations": [
     {
      "text": "The platform for developers creating conversational voice AI.",
@@ -77,35 +77,11 @@
   },
   {
    "url": "https://vapi.ai/blog/jayson-noland-cfo",
-   "captured_on": "2026-12-29",
-   "looked_for": "da320cf28a4f8f6f",
+   "captured_on": "2026-12-30",
+   "looked_for": "2665d120ffcc4889",
    "quotations": [
     {
      "text": "Vapi is proud to welcome Jayson Noland as its Chief Financial Officer.",
-     "place": "text"
-    },
-    {
-     "text": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice",
-     "place": "text"
-    },
-    {
-     "text": "Meet Jeff Liu, Vapi’s New SVP of Engineering",
-     "place": "text"
-    }
-   ],
-   "not_found": [],
-   "mentions": [
-    "Meet Jeff Liu, Vapi’s New SVP of Engineering"
-   ],
-   "links": []
-  },
-  {
-   "url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
-   "captured_on": "2026-12-29",
-   "looked_for": "0d9dcb461312dbdb",
-   "quotations": [
-    {
-     "text": "Vapi is excited to welcome Jeff Liu as its SVP of Engineering.",
      "place": "text"
     }
    ],
@@ -114,9 +90,33 @@
    "links": []
   },
   {
+   "url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+   "captured_on": "2026-12-30",
+   "looked_for": "e1e9bbaa5dc77005",
+   "quotations": [
+    {
+     "text": "Vapi is excited to welcome Jeff Liu as its SVP of Engineering.",
+     "place": "text"
+    },
+    {
+     "text": "Meet Jeff Liu, Vapi’s New SVP of Engineering",
+     "place": "text"
+    },
+    {
+     "text": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice",
+     "place": "text"
+    }
+   ],
+   "not_found": [],
+   "mentions": [
+    "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice"
+   ],
+   "links": []
+  },
+  {
    "url": "https://vapi.ai/blog/meet-nathalie-criou",
-   "captured_on": "2026-12-29",
-   "looked_for": "f67a097f8e6141d1",
+   "captured_on": "2026-12-30",
+   "looked_for": "a412e26ea67c969d",
    "quotations": [
     {
      "text": "A few months ago, Nathalie Criou joined Vapi as VP of Product.",
@@ -125,7 +125,7 @@
    ],
    "not_found": [],
    "mentions": [
-    "Meet Jeff Liu, Vapi’s New SVP of Engineering"
+    "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice"
    ],
    "links": []
   },
@@ -163,8 +163,8 @@
   },
   {
    "url": "https://vapi.ai/customers",
-   "captured_on": "2026-12-29",
-   "looked_for": "b9202c7c9095d6bd",
+   "captured_on": "2026-12-30",
+   "looked_for": "be7dcd8acb4cfad9",
    "quotations": [
     {
      "text": "From small businesses to global enterprises, Vapi enables organizations of all kinds to speak human to their customers",
@@ -177,8 +177,8 @@
   },
   {
    "url": "https://vapi.ai/platform",
-   "captured_on": "2026-12-29",
-   "looked_for": "66bcef85831b2152",
+   "captured_on": "2026-12-30",
+   "looked_for": "e08e72a491d6e0a1",
    "quotations": [
     {
      "text": "Every capability is accessible via REST API.",
@@ -203,8 +203,8 @@
   },
   {
    "url": "https://vapi.ai/pricing",
-   "captured_on": "2026-12-29",
-   "looked_for": "c69f27ce12abf89a",
+   "captured_on": "2026-12-30",
+   "looked_for": "02166dbc12458dc9",
    "quotations": [
     {
      "text": "For builders & early teams",
@@ -221,8 +221,8 @@
   },
   {
    "url": "https://vapi.ai/vapicon-2026",
-   "captured_on": "2026-12-29",
-   "looked_for": "47c1a20275a28d25",
+   "captured_on": "2026-12-30",
+   "looked_for": "014f9a44e7af81a9",
    "quotations": [
     {
      "text": "Jordan Dearsley\nFounder & CEO @ Vapi",

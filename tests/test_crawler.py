@@ -31,6 +31,7 @@ from app.schemas import (
     PageOutcome,
     PageResult,
     ProcessingStatus,
+    Rendering,
     StopReason,
 )
 from app.search import SearchError, SearchHit
@@ -279,6 +280,30 @@ def test_parallel_page_loads_are_limited() -> None:
 # --- Failures ----------------------------------------------------------------
 
 
+def test_empty_page_says_that_waiting_did_not_help() -> None:
+    empty = replace(page(f"{HOME}about", text=""), rendering=Rendering.MISSING)
+
+    crawl = Crawl({"/": home("/about"), "/about": empty})
+
+    result = crawl.result.pages[1]
+    assert (result.outcome, result.attempts, result.rendering) == ("no_content", 1, "missing")
+    assert result.error and "even after a longer wait" in result.error
+
+
+def test_page_with_only_a_menu_stays_usable_but_is_marked() -> None:
+    menu = replace(home("/about"), rendering=Rendering.MISSING)
+    late = replace(page(f"{HOME}about"), rendering=Rendering.LATE)
+
+    crawl = Crawl({"/": menu, "/about": late})
+
+    assert crawl.outcomes == {"/": "success", "/about": "success"}  # Its links are followed.
+    assert [item.rendering for item in crawl.result.pages] == ["missing", "late"]
+    document = prepare_company(crawl.result, Settings())
+    warnings = {str(item.source_url): item.warnings for item in document.pages}
+    assert any("still missing" in warning for warning in warnings[HOME])
+    assert not any("still missing" in warning for warning in warnings[f"{HOME}about"])
+
+
 def test_failed_pages_do_not_affect_the_others() -> None:
     crawl = Crawl(
         {
@@ -313,6 +338,37 @@ def test_failed_pages_do_not_affect_the_others() -> None:
     assert [str(url) for url in metadata.successful_pages] == [HOME, f"{HOME}about"]
 
 
+def too_many_requests(path: str, retry_after: str | None = None) -> RenderedPage:
+    return replace(page(HOME.rstrip("/") + path, status=429), retry_after=retry_after)
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [("7", 7), (None, 5), ("soon", 5), ("0", 0), ("Wed, 21 Oct 2015 07:28:00 GMT", 0)],
+)
+def test_site_that_asks_for_a_pause_gets_it(retry_after: str | None, expected: float) -> None:
+    crawl = Crawl({"/": [too_many_requests("/", retry_after), home()]}, crawl_delay_ms=0)
+
+    assert crawl.outcomes == {"/": "success"}
+    assert crawl.result.pages[0].attempts == 2
+    assert crawl.pauses == ([pytest.approx(expected, abs=0.2)] if expected else [])
+
+
+def test_page_that_stays_refused_is_tried_twice() -> None:
+    crawl = Crawl({"/": too_many_requests("/")}, max_page_attempts=5)
+
+    assert (crawl.outcomes, len(crawl.browser.requests)) == ({"/": "blocked"}, 2)
+
+
+def test_number_of_pauses_is_limited() -> None:
+    paths = ["/about", "/team", "/contact", "/pricing"]
+    site = {"/": home(*paths), **{path: too_many_requests(path) for path in paths}}
+
+    crawl = Crawl(site, max_concurrent_pages=1, crawl_delay_ms=0)
+
+    assert len(crawl.browser.requests) == 1 + len(paths) + 2
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -342,7 +398,7 @@ def test_retries_are_bounded_and_wait_longer_each_time() -> None:
         PageLoadError("net::ERR_NAME_NOT_RESOLVED"),
         page(HOME, status=404),
         page(HOME, status=403),
-        page(HOME, status=429),
+        too_many_requests("/", "3600"),  # Asks for more time than the crawler has.
         page(HOME, text=""),
     ],
 )
@@ -537,6 +593,46 @@ def test_leader_is_found_through_the_blog_without_a_search() -> None:
         f"{HOME}blog/meet-jane",
     ]
     assert "leadership: Jane Doe, SVP of Engineering" in crawl.navigation.actions[3].found
+
+
+def paginated_team(address: str, pages: int = 5) -> dict[str, RenderedPage]:
+    """Return a site whose team list has one leader on each of its first three pages."""
+    people = {1: ("Jane Doe", "CEO"), 2: ("John Roe", "CTO"), 3: ("Ann Poe", "CFO")}
+    numbers = tuple(Link(f"{HOME}{address.format(n)}", str(n)) for n in range(1, pages + 1))
+
+    def team(number: int, path: str) -> RenderedPage:
+        body = article(*people[number]) if number in people else None
+        return replace(page(f"{HOME}{path}", body=body), links=numbers)
+
+    paths = {n: address.format(n) for n in range(2, pages + 1)}
+    return {
+        "/": home("/team"),
+        "/team": team(1, "team"),
+        **{f"/{path}": team(n, path) for n, path in paths.items()},
+    }
+
+
+@pytest.mark.parametrize("address", ["team?page={}", "team/page/{}"])
+def test_team_list_is_read_for_two_more_pages(address: str) -> None:
+    crawl = Crawl(paginated_team(address))
+
+    paths = ["", "team", address.format(2), address.format(3)]
+    assert crawl.browser.requests == [HOME + path for path in paths]
+    found = [text for action in crawl.navigation.actions for text in action.found]
+    assert "leadership: Ann Poe, CFO" in found
+
+
+def test_next_pages_count_towards_the_page_budget() -> None:
+    crawl = Crawl(paginated_team("team?page={}"), max_pages_per_domain=3)
+
+    assert crawl.browser.requests == [HOME, f"{HOME}team", f"{HOME}team?page=2"]
+
+
+def test_next_page_that_robots_txt_forbids_is_not_loaded() -> None:
+    robots = "User-agent: *\nDisallow: /team/page/"
+    crawl = Crawl(paginated_team("team/page/{}"), robots=robots)
+
+    assert crawl.browser.requests == [HOME, f"{HOME}team"]
 
 
 def test_name_from_linkedin_is_looked_for_on_the_website() -> None:

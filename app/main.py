@@ -10,13 +10,14 @@ import argparse
 import asyncio
 import json
 import logging
+import shutil
 import sys
 import time
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.browser import BrowserLaunchError
 from app.config import PROJECT_ROOT, Settings
@@ -25,20 +26,23 @@ from app.crawler import crawl_and_process, crawl_domains, failed_document
 from app.enricher import CompanyResult, enrich_companies
 from app.llm import LlmError, OllamaClient
 from app.metrics import RunMetrics, summarise_run
-from app.schemas import CrawlResult, ProcessingStatus
+from app.schemas import CompanyProfile, CrawlResult, ProcessingStatus
 from app.urls import homepage_url
-from app.utils import configure_logging
+from app.utils import configure_logging, log_fields
 
 logger = logging.getLogger(__name__)
 
 OUTPUT_DIR = PROJECT_ROOT / "output"
+PARTIAL = "partial.json"  # The companies finished so far. Removed once all are written.
+PROFILES = TypeAdapter(list[CompanyProfile])
 
 
 def main(argv: Sequence[str] = ()) -> int:
     """Run the command line and return a process exit code.
 
     0 means success, 1 that a company could not be processed or a required program
-    is not available, and 2 that the arguments or the configuration are invalid.
+    is not available, 2 that the arguments or the configuration are invalid, and 130 that
+    the run was interrupted.
     """
     parser = argparse.ArgumentParser(
         prog="python -m app.main", description="Collect facts about companies from their websites."
@@ -115,10 +119,21 @@ def main(argv: Sequence[str] = ()) -> int:
 def _enrich(homepages: list[str], settings: Settings) -> int:
     """Run the whole pipeline, write its results and return the exit code.
 
+    Every finished company is saved at once, so that little is lost if the run is stopped.
+
     Raises:
         LlmError: If the LLM is not ready. This is found out before crawling.
         BrowserLaunchError: If the browser cannot be started.
     """
+
+    finished: list[CompanyResult] = []
+
+    def save(result: CompanyResult) -> None:
+        finished.append(result)
+        try:
+            _write_json(OUTPUT_DIR / PARTIAL, [item.profile for item in finished])
+        except OSError as exc:  # The final files are what counts.
+            logger.warning(log_fields("partial_not_saved", error=type(exc).__name__))
 
     async def run() -> list[CompanyResult]:
         async with OllamaClient(settings) as client:
@@ -126,19 +141,60 @@ def _enrich(homepages: list[str], settings: Settings) -> int:
             # The browser is closed before the LLM starts, because both need much memory.
             prepare = partial(prepare_company, settings=settings)
             documents = await crawl_and_process(homepages, settings, prepare, failed_document)
-            return await enrich_companies(documents, client, settings)
+            return await enrich_companies(documents, client, settings, save)
 
     started = time.perf_counter()
-    results = asyncio.run(run())
+    try:
+        results = asyncio.run(run())
+    except KeyboardInterrupt:
+        saved = f"in {OUTPUT_DIR / PARTIAL}" if finished else "so nothing was written"
+        logger.error("Interrupted. %d companies were finished, %s", len(finished), saved)
+        return 130
     metrics = summarise_run(
         [result.metrics for result in results],
         settings.llm_model,
         wall_seconds=time.perf_counter() - started,
     )
-    _write_json(OUTPUT_DIR / "output.json", [result.profile for result in results])
-    _write_json(OUTPUT_DIR / "metrics.json", metrics)
-    _print_overview(results, metrics)
+    try:
+        written = _write_results([result.profile for result in results], metrics)
+    except OSError as exc:  # For example because another program has the file open.
+        logger.error("The results could not be written (%s)", type(exc).__name__)
+        logger.error("The profiles are in %s", OUTPUT_DIR / PARTIAL)
+        return 1
+    _print_overview(results, metrics, written)
     return 0 if all(result.metrics.extraction_succeeded for result in results) else 1
+
+
+def _write_results(profiles: list[CompanyProfile], metrics: RunMetrics) -> Path:
+    """Write both files, and return the path of the profiles.
+
+    If no company could be processed, for example without internet access, an earlier output
+    that is of use stays. Otherwise it is kept as ``previous_output.json``.
+    """
+    path, metrics_path = OUTPUT_DIR / "output.json", OUTPUT_DIR / "metrics.json"
+    if _is_useful(path):
+        if all(_has_failed(profile) for profile in profiles):
+            logger.error("No company could be processed, so %s stays as it was", path)
+            path, metrics_path = OUTPUT_DIR / "failed.json", OUTPUT_DIR / "failed_metrics.json"
+        else:
+            shutil.copyfile(path, OUTPUT_DIR / "previous_output.json")
+    _write_json(path, profiles)
+    _write_json(metrics_path, metrics)
+    (OUTPUT_DIR / PARTIAL).unlink(missing_ok=True)
+    return path
+
+
+def _is_useful(path: Path) -> bool:
+    """Tell whether a file has the profile of at least one company that did not fail."""
+    try:
+        profiles = PROFILES.validate_json(path.read_bytes())
+    except (OSError, ValidationError):
+        return False
+    return not all(_has_failed(profile) for profile in profiles)
+
+
+def _has_failed(profile: CompanyProfile) -> bool:
+    return profile.crawl_metadata.processing_status is ProcessingStatus.FAILED
 
 
 def _write_json(path: Path, content: BaseModel | Sequence[BaseModel]) -> None:
@@ -155,7 +211,9 @@ def _write_json(path: Path, content: BaseModel | Sequence[BaseModel]) -> None:
     unfinished.replace(path)
 
 
-def _print_overview(results: Sequence[CompanyResult], metrics: RunMetrics) -> None:
+def _print_overview(
+    results: Sequence[CompanyResult], metrics: RunMetrics, written: Path
+) -> None:
     for result in results:
         profile, claims = result.profile, result.metrics.claims
         print(
@@ -171,7 +229,7 @@ def _print_overview(results: Sequence[CompanyResult], metrics: RunMetrics) -> No
         f"{metrics.llm_model}: {llm.prompt_tokens} prompt and {llm.completion_tokens} completion "
         f"tokens, {llm.total_seconds:.0f} s of {metrics.wall_seconds:.0f} s in the LLM"
     )
-    print(f"Written to {OUTPUT_DIR / 'output.json'} and metrics.json")
+    print(f"Written to {written}, with the metrics next to it")
 
 
 def _summary(result: CrawlResult) -> dict[str, object]:

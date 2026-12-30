@@ -104,6 +104,14 @@ This writes two files and prints one line per company:
 Without a GPU, expect two to four minutes per company. Logs go to stderr. The run
 replaces the sample output; `git restore output/output.json` brings it back.
 
+**Results are not lost easily:**
+
+- Every finished company is saved to `output/partial.json` at once. The file stays if the run
+  is interrupted or the final file cannot be written, and is removed otherwise.
+- The output that a run replaces is kept as `output/previous_output.json`, but only the last one.
+- If not a single company could be processed, for example without internet access, an earlier
+  `output.json` stays as it was. The failure is described in `output/failed.json`.
+
 The steps before the LLM can be run on their own. The first command prints a JSON
 summary of the crawl, the second the cleaned text that is prepared for the LLM:
 
@@ -171,6 +179,10 @@ on a website can give them orders. This is how they rank links:
 - After them come links whose words only hint at something missing, such as an article
   called "Meet our new CTO". A link labelled "Blog" or "News" is opened last, and only while
   leaders are missing and a page is left for an article.
+- A team or news list with several pages is followed for at most two more pages, one after the
+  other, and only while leaders are missing. Addresses such as `/team?page=2` and
+  `/team/page/2` are recognised, and so are links marked or labelled "Next". These pages count
+  towards `MAX_PAGES_PER_DOMAIN` like all others. The other page numbers are ignored.
 - Logins, translations and other domains are never visited. Links with no recognisable
   purpose are not visited either, nor are duplicates.
 
@@ -273,11 +285,21 @@ Every page gets an outcome, and a failed page never stops the crawl:
 | `http_error` | Error status, such as 404 | Only 408, 500, 502, 503 and 504 |
 | `timeout` | Did not load in time | Yes |
 | `network_error` | Could not be reached | Unless permanent, such as an unknown domain |
-| `blocked` | The site refuses automated visitors | No |
+| `blocked` | The site refuses automated visitors | Only 429 (too many requests), once, after the pause that the site asks for; not if that is longer than 30 seconds |
 | `no_content` | Nearly empty, or a "not found" page | No |
 | `off_site` | Redirected to a different domain | No |
 | `disallowed` | `robots.txt` forbids the homepage, or the page that an address redirects to | No |
 | `error` | Unexpected problem in the crawler | No |
+
+If the browser crashes, it is started again and the page loaded once more, at most twice in a
+run.
+
+**Pages that build their content with JavaScript** are read once the network is quiet and the
+text has stopped growing. Menus, footers and cookie banners do not count as content. If there is
+none yet, the crawler waits up to `RENDER_RETRY_MS` longer on the same page, without loading it
+again. The result then says `rendering: late`, or `missing` if nothing came. Content that
+appears after more than about half a second on a page that already has other text can still be
+missed, and so can content that needs scrolling or a click.
 
 The crawler identifies itself as `CompanyInfoCrawler` and does not try to get
 around blocks. If `robots.txt` cannot be fetched, the site is not crawled, as
@@ -308,6 +330,7 @@ must not be committed.
 | `NAVIGATION_TIMEOUT_MS` | `30000` | Limit for a page to respond and load its document |
 | `BROWSER_TIMEOUT_MS` | `30000` | Limit for every other browser operation |
 | `RENDER_WAIT_MS` | `3000` | Longest wait for scripts to finish rendering |
+| `RENDER_RETRY_MS` | `5000` | Further wait, only for a page whose main content is still missing |
 | `MAX_PAGES_PER_DOMAIN` | `8` | Maximum pages visited per company, apart from those that only a search found |
 | `MAX_PAGE_ATTEMPTS` | `2` | Attempts per page, counting the first |
 | `CRAWL_DELAY_MS` | `1000` | Minimum time between page loads on one domain |
@@ -400,9 +423,26 @@ confidence score.
 | Any | The source exists, and the quotation is on that page word for word, apart from white space |
 | Overview | The quotation says at least half of it, has the same numbers, and is not a testimonial; names must be on the pages |
 | Audience | The quotation names the group, and is not a testimonial or about a single customer, a form or the company's own staff |
-| Contact | The program found the address on the site, and its domain belongs to the company |
+| Contact | The program found the address on the site, at the company's own domain or a subdomain. Any other address needs an official contact page that offers it, see below |
 | Leader | The page ties name, job title and company together; see below |
 | LinkedIn profile | The program found the link next to that person's name. Or a search result names person and company: then it is marked as unverified, see [Google search](#google-search-optional) |
+
+**Email addresses at other domains** can belong to a press agency, but also to a customer or a
+cheat. They are accepted if a contact, press, support or legal page of the company offers them as
+a contact, and no page says otherwise, for example in a warning about phishing. If the domain
+looks like the company's, such as `acme-login.com` or `acme.io`, the page must also link to it.
+The output marks these addresses with `"domain": "third_party"` or `"similar"`.
+
+**Audience segments have a `kind`** where the group's name leaves no doubt. It is set by fixed
+rules, not by the LLM, and only if the deciding words are in the quotation:
+
+| `kind` | Examples |
+| --- | --- |
+| `industry` | Banks, healthcare companies |
+| `company_type` | Startups, enterprises, small businesses |
+| `role` | Developers, QA engineers, platform teams. Websites say who uses a product, not who decides about buying it, so this is not a buyer role |
+
+Without a `kind`, the name settles nothing, as with "individuals" or "early teams".
 
 Company websites mention many people with impressive titles who work elsewhere, such as
 customers and investors. A leader is therefore only accepted with one of these:
@@ -478,7 +518,7 @@ calculated.
 ## Sample output
 
 [output/output.json](output/output.json) is committed, so that the results can be
-reviewed without running a model. The command under [Run](#run) wrote it on 29 December
+reviewed without running a model. The command under [Run](#run) wrote it on 30 December
 2026 with the default settings, `qwen3.5:4b` and a SerpApi key, so it includes the results of
 [Google searches](#google-search-optional). Without a key, fewer leaders are found. It was not
 edited by hand.
@@ -591,44 +631,50 @@ companies. The scores therefore do not show how well ScoutAI works for others.
 
 ### Results with Google search
 
-The sample output was made with searches. These are the scores of the final sample and of four
-earlier runs of 29 December 2026. Each row is a run of its own, and only the first one is in the
+The sample output was made with searches on 30 December 2026. These are its scores, and those of
+five earlier runs of 29 December. Each row is a run of its own, and only the first one is in the
 repository:
 
 | Run | Correct | Wrong | Missed | Precision | Recall | F1 | Leaders found |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Sample output**, with searches | 71 | 10 | 29 | 87.7% | 71.0% | 78.5% | 11 of 11 |
+| Previous sample output, with searches | 71 | 10 | 29 | 87.7% | 71.0% | 78.5% | 11 of 11 |
 | Earlier run 1 with searches | 69 | 8 | 31 | 89.6% | 69.0% | 78.0% | 10 of 11 |
 | Earlier run 2 with searches | 68 | 10 | 32 | 87.2% | 68.0% | 76.4% | 11 of 11 |
 | Earlier run without a search | 54 | 1 | 46 | 98.2% | 54.0% | 69.7% | 4 of 11 |
-| Previous sample output, older code without a search | 57 | 1 | 43 | 98.3% | 57.0% | 72.2% | 4 of 11 |
+| Older sample output, without a search | 57 | 1 | 43 | 98.3% | 57.0% | 72.2% | 4 of 11 |
 
 | F1 | Postman | Supabase | Vapi |
 | --- | --- | --- | --- |
 | **Sample output**, with searches | 86.7% | 73.8% | 75.0% |
+| Previous sample output, with searches | 86.7% | 73.8% | 75.0% |
 | Earlier run 1 with searches | 86.7% | 73.8% | 73.1% |
 | Earlier run 2 with searches | 86.7% | 67.7% | 75.0% |
 | Earlier run without a search | 86.7% | 65.4% | 51.2% |
-| Previous sample output, older code without a search | 86.7% | 72.7% | 51.2% |
+| Older sample output, without a search | 86.7% | 72.7% | 51.2% |
 
 Before relying on these numbers, keep in mind:
 
 - **They look better than they would for other companies.** The search was developed with these
   three. An earlier version of it lowered F1 to 64.2%, and the order in which pages are visited
-  was changed once more after run 1. The sample was made with the rules of run 2; since then,
-  only the two fields about the origin of LinkedIn profiles were added.
+  was changed once more after run 1.
+- **The newest changes did not raise the scores.** Since the previous sample, ScoutAI waits longer
+  for late content, survives more kinds of failure, checks email domains more strictly and follows
+  lists with several pages. The three websites needed none of it in this run, so the sample has
+  the same facts and scores as before. The new `kind` of a segment is not scored.
 - **The answers of the model vary.** In run 2 and in the run without a search, the overview of
   Supabase was different, which cost three facts. Nothing else separates the scores of the
   sample from those of run 2.
 - **Searches only changed the leaders.** Overviews, audiences and addresses in the sample are
-  the same as in the previous one.
+  the same as in the older one without a search.
 - **Precision falls**, from 98.3% to 87.7%, for the reasons given above.
 - **A title can be out of date.** One event page of Supabase calls Kevin Brolly "Head of
   Customer Success", while the title of the LinkedIn result says "Head of Managed Postgres".
   `output.json` has the title from Supabase's page.
 - **It takes longer and uses up a quota.** The sample needed ten searches: five each for
-  Supabase and Vapi, and none for Postman, whose website names its leaders. It took eleven
-  minutes. Run 1 took about twelve (742 seconds), run 2 six, and the run without a search four.
+  Supabase and Vapi, and none for Postman, whose website names its leaders. It took eleven and
+  a half minutes. Run 1 took about twelve (742 seconds), run 2 six, and the run without a search
+  four.
 
 The output of the earlier runs is not part of the repository. To make another one, add a key and see
 [Evaluating another run](#evaluating-another-run). Google's results change, and so will the
@@ -695,8 +741,8 @@ the exact quotation, a status and notes on what was checked:
 The facts were collected in three steps:
 
 1. On 29 December 2026, 73 official pages were read in a browser, without any of ScoutAI's
-   extraction code. The run of the previous sample output had visited 24 of them; that of
-   the current one visited 26. The list is in `pages_checked`.
+   extraction code. The run of the older sample output, without a search, had visited
+   24 of them; that of the current one visited 26. The list is in `pages_checked`.
 2. Claude, an AI model, selected the facts by the rules in `selection_rules`, and noted the
    page and the exact words for each.
 3. A program looked up each quotation on its page, and checks that it contains the fact. The
@@ -805,6 +851,7 @@ makes sure that it stays this way.
     "data": [
       {
         "segment": "Small clinics",
+        "kind": "industry",
         "evidence": [
           {
             "source_url": "https://acme.com/",
@@ -886,6 +933,8 @@ makes sure that it stays this way.
   that differ much from their quotation. They cannot prove that every nuance is right.
 - **Only groups that the website names are accepted as audience.** A conclusion that a
   person would draw, such as "fintech companies" from a customer story, is rejected.
+- **Lists behind a button stay incomplete.** "Load more" and endless scrolling are not used,
+  only links to a next page.
 - **Leadership rules are written for English** and rely on common page layouts. The
   company's name is taken from its domain, so a company with a different name can lose
   leaders. People without a stated job title are left out.
@@ -901,7 +950,9 @@ makes sure that it stays this way.
 - **A search needs luck.** Which pages Google returns, and in which order, changes. Leaders
   on pages that the results do not describe as such are missed. On these pages the program
   only recognises usual titles, so a "Head of Databases" can be left out.
-- **Addresses on unrelated domains are rejected**, even if a company really uses one.
+- **Addresses at other domains are often rejected**, even if a company really uses them. They
+  are only accepted if a contact, press, support or legal page says so in words that the program
+  knows. That page is trusted: if someone can edit it, they can add an address.
 - **Injected text can look like an ordinary fact.** If someone can edit a company's page
   to say "Jane Doe is the CEO of Acme", nothing distinguishes that from the truth.
 - **Results can change** with the website, the model or the Ollama version. For the same
@@ -923,6 +974,7 @@ makes sure that it stays this way.
 | `app/search.py` | Google search through SerpApi, and normalising its results |
 | `app/leads.py` | Search queries for leaders, and reading people from the results |
 | `app/urls.py` | URL normalisation, crawl scope and relevance scoring |
+| `app/pagination.py` | Recognising page links, and finding the next page of a list |
 | `app/robots.py` | `robots.txt` rules and crawl delays |
 | `app/content_extractor.py` | Turning HTML into compact, attributed text |
 | `app/passages.py` | Splitting text, and choosing the best parts for a budget |
@@ -932,6 +984,8 @@ makes sure that it stays this way.
 | `app/llm.py` | Ollama client |
 | `app/validator.py` | Checking claims against the pages, confidence score |
 | `app/leadership.py` | Deciding who works for the company |
+| `app/contacts.py` | Deciding whose an email address is |
+| `app/segments.py` | Telling industries, types of company and roles apart |
 | `app/pagetext.py` | Making page text safe for the LLM, and comparing quotations with it |
 | `app/enricher.py` | The extraction pipeline for all companies |
 | `app/metrics.py` | Tokens, timings and claim statistics |

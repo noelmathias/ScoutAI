@@ -34,7 +34,7 @@ from app.schemas import CompanyProfile
 
 COMPANIES = ["postman.com", "supabase.com", "vapi.ai"]
 # The profiles that the counts below are about, and the report as well.
-SAMPLE = "df2d04a0679355ccbccede2d45936eb89d5ac10deaec605f57ee0035cc08b259"
+SAMPLE = "d70ca76cff5d900cf8d7560942ae1b7e90304a3b7c9c9f17c80f6f15fb398b9a"
 # Correct, wrong and missed, counted by hand. Never copy them from a new report: if they
 # differ, either the rules of the scoring have changed, or they are broken.
 OVERALL = (71, 10, 29)

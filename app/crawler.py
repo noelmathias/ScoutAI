@@ -11,6 +11,8 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from time import monotonic
 from typing import Protocol, TypeVar
 
@@ -42,6 +44,7 @@ from app.schemas import (
     PageOutcome,
     PageResult,
     ProcessingStatus,
+    Rendering,
     SearchResult,
     StopReason,
 )
@@ -65,6 +68,13 @@ HOMEPAGE_RELEVANCE = 100
 
 ROBOTS_TIMEOUT_SECONDS = 10.0
 MAX_ROBOTS_DELAY_SECONDS = 30.0  # Hosts asking for more only get their homepage loaded.
+
+# After "too many requests", the whole site is left alone for as long as it asks for. That is
+# done for a few pages only, and not at all if it asks for more than the crawler can wait.
+DEFAULT_PAUSE_SECONDS = 5.0
+MAX_PAUSE_SECONDS = 30.0
+MAX_PAUSES = 2
+TOO_MANY_REQUESTS = 429
 
 # --- Judging a loaded page ---------------------------------------------------
 
@@ -109,7 +119,11 @@ def judge_page(page: RenderedPage, domain: str) -> tuple[PageOutcome, str | None
     if _NOT_FOUND_TITLE.search(page.title):
         return PageOutcome.NO_CONTENT, f"The page says it does not exist: {page.title[:200]}"
     if len(text) < MIN_TEXT_LENGTH:
-        return PageOutcome.NO_CONTENT, f"The page has almost no text ({len(text)} characters)"
+        waited = ", even after a longer wait" if page.rendering is Rendering.MISSING else ""
+        return (
+            PageOutcome.NO_CONTENT,
+            f"The page has almost no text ({len(text)} characters{waited})",
+        )
     return PageOutcome.SUCCESS, None
 
 
@@ -127,6 +141,19 @@ def _is_transient(visit: "_Visit") -> bool:
             return False
 
 
+def _seconds_to_wait(retry_after: str | None) -> float:
+    """Read a Retry-After header, which is a number of seconds or a date."""
+    if not retry_after:
+        return DEFAULT_PAUSE_SECONDS
+    if retry_after.strip().isdecimal():
+        return float(retry_after)
+    try:
+        until = parsedate_to_datetime(retry_after)
+        return max((until - datetime.now(UTC)).total_seconds(), 0.0)
+    except (ValueError, TypeError):  # Not a date, or one without a time zone.
+        return DEFAULT_PAUSE_SECONDS
+
+
 # --- Crawling ----------------------------------------------------------------
 
 
@@ -140,6 +167,7 @@ class PageLoader(Protocol):
 class _Visit:
     result: PageResult
     links: tuple[Link, ...] = ()
+    retry_after: str | None = None
 
 
 class DomainCrawler:
@@ -176,6 +204,8 @@ class DomainCrawler:
         )
         self._turn = asyncio.Lock()
         self._last_load = float("-inf")
+        self._paused_until = float("-inf")
+        self._pauses = 0
 
     async def run(self) -> CrawlResult:
         """Crawl the site and return every page tried, homepage first."""
@@ -241,7 +271,7 @@ class DomainCrawler:
         for url, visit in zip(urls, visits, strict=True):
             new_links, found = 0, []
             if self._record(visit.result):
-                new_links = self.discover_links(visit)
+                new_links = self.discover_links(url, visit)
                 found = await self.inspect_page(visit.result)
             done.append((url, visit.result.outcome.value, new_links, found))
         missing = self.evaluate_gaps()
@@ -282,9 +312,11 @@ class DomainCrawler:
 
     # --- Tools ---------------------------------------------------------------
 
-    def discover_links(self, visit: _Visit) -> int:
+    def discover_links(self, requested: str, visit: _Visit) -> int:
         """Queue the promising links of a page, and return how many are new."""
-        return self._state.frontier.add(visit.links)
+        frontier = self._state.frontier
+        next_pages = frontier.add_next_page(visit.links, requested, str(visit.result.url))
+        return next_pages + frontier.add(visit.links)
 
     async def inspect_page(self, result: PageResult) -> list[str]:
         """Look for what a profile needs, and return what is new. Never raises."""
@@ -380,6 +412,8 @@ class DomainCrawler:
 
         retrying = retry_while(_is_transient, self._settings.max_page_attempts, self._sleep)
         visit: _Visit = await retrying(attempt)
+        if attempts < self._settings.max_page_attempts and self._pause_after(visit):
+            visit = await attempt()
         logger.info(
             log_fields(
                 "page_visited",
@@ -387,10 +421,23 @@ class DomainCrawler:
                 outcome=visit.result.outcome,
                 status=visit.result.status_code,
                 attempts=attempts,
+                rendering=visit.result.rendering,
                 error=None if visit.result.outcome in _QUOTING_OUTCOMES else visit.result.error,
             )
         )
         return visit
+
+    def _pause_after(self, visit: _Visit) -> bool:
+        """Pause the crawl of this site if it asks for that, and tell whether to try again."""
+        if visit.result.status_code != TOO_MANY_REQUESTS or self._pauses >= MAX_PAUSES:
+            return False
+        seconds = _seconds_to_wait(visit.retry_after)
+        if seconds > MAX_PAUSE_SECONDS:
+            return False
+        self._pauses += 1
+        self._paused_until = asyncio.get_running_loop().time() + seconds
+        logger.info(log_fields("site_paused", domain=self._domain, seconds=round(seconds)))
+        return True
 
     async def _load(self, url: str, attempts: int) -> _Visit:
         try:
@@ -427,7 +474,9 @@ class DomainCrawler:
                     attempts=attempts,
                     relevance=relevance,
                     found_by_search=found_by_search,
-                )
+                    rendering=page.rendering if page else None,
+                ),
+                retry_after=page.retry_after if page else None,
             )
         result = PageResult(
             url=normalize_url(page.url) or url,
@@ -438,6 +487,7 @@ class DomainCrawler:
             title=page.title,
             html=page.html,
             found_by_search=found_by_search,
+            rendering=page.rendering,
         )
         return _Visit(result, page.links)
 
@@ -449,7 +499,7 @@ class DomainCrawler:
         )
         clock = asyncio.get_running_loop().time
         async with self._turn:
-            remaining = self._last_load + delay - clock()
+            remaining = max(self._last_load + delay, self._paused_until) - clock()
             if remaining > 0:
                 await self._sleep(remaining)
             self._last_load = clock()

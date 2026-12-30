@@ -22,6 +22,7 @@
       "data": [
         {
           "segment": "Developers",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://www.postman.com/product",
@@ -39,6 +40,7 @@
         },
         {
           "segment": "QA engineers",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://www.postman.com/product",
@@ -48,6 +50,7 @@
         },
         {
           "segment": "API and platform teams",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://www.postman.com/product",
@@ -57,6 +60,7 @@
         },
         {
           "segment": "Security and governance teams",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://www.postman.com/product",
@@ -79,6 +83,7 @@
         },
         {
           "segment": "Enterprises",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://www.postman.com/pricing",
@@ -228,6 +233,7 @@
       "data": [
         {
           "segment": "Developers",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://supabase.com/careers",
@@ -237,6 +243,7 @@
         },
         {
           "segment": "New startup",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://supabase.com/company",
@@ -246,6 +253,7 @@
         },
         {
           "segment": "Large growing companies",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://supabase.com/company",
@@ -426,6 +434,7 @@
       "data": [
         {
           "segment": "Enterprises",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://vapi.ai/",
@@ -461,6 +470,7 @@
         },
         {
           "segment": "Developers",
+          "kind": "role",
           "evidence": [
             {
               "source_url": "https://vapi.ai/platform",
@@ -474,6 +484,7 @@
         },
         {
           "segment": "Small businesses",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://vapi.ai/customers",
@@ -483,6 +494,7 @@
         },
         {
           "segment": "Global enterprises",
+          "kind": "company_type",
           "evidence": [
             {
               "source_url": "https://vapi.ai/customers",
@@ -545,24 +557,24 @@
           ]
         },
         {
-          "name": "Jayson Noland",
-          "role": "CFO",
-          "linkedin_url": null,
-          "evidence": [
-            {
-              "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
-              "quote": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice"
-            }
-          ]
-        },
-        {
           "name": "Jeff Liu",
           "role": "SVP of Engineering",
           "linkedin_url": null,
           "evidence": [
             {
-              "source_url": "https://vapi.ai/blog/jayson-noland-cfo",
+              "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
               "quote": "Meet Jeff Liu, Vapi’s New SVP of Engineering"
+            }
+          ]
+        },
+        {
+          "name": "Jayson Noland",
+          "role": "CFO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
+              "quote": "Meet Jayson Noland, Vapi's New CFO and The Numbers Leader Betting Big on Voice"
             }
           ]
         },
@@ -600,7 +612,7 @@
         "https://vapi.ai/careers",
         "https://vapi.ai/customers/rest",
         "https://vapi.ai/vapicon-2026",
-        "https://vapi.ai/blog/jayson-noland-cfo",
+        "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
         "https://vapi.ai/blog/meet-nathalie-criou"
       ],
       "successful_pages": [
@@ -613,7 +625,7 @@
         "https://vapi.ai/careers",
         "https://vapi.ai/customers/rest",
         "https://vapi.ai/vapicon-2026",
-        "https://vapi.ai/blog/jayson-noland-cfo",
+        "https://vapi.ai/blog/meet-jeff-liu-vapis-new-vp-of-engineering",
         "https://vapi.ai/blog/meet-nathalie-criou"
       ]
     }

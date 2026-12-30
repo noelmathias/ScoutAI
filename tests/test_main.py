@@ -1,5 +1,6 @@
 """Tests for the command-line entry point."""
 
+import asyncio
 import json
 import logging
 from functools import partial
@@ -11,6 +12,7 @@ import pytest
 from builders import ABOUT_PAGE, ABOUT_TEXT, answer, make_company, make_page
 
 from app import crawler as crawler_module
+from app import enricher as enricher_module
 from app import main as main_module
 from app.browser import BrowserLaunchError, RenderedPage
 from app.config import Settings
@@ -166,6 +168,99 @@ def test_partial_failure_still_writes_every_company(
     profiles = json.loads((output / "output.json").read_text(encoding="utf-8"))
     statuses = [profile["crawl_metadata"]["processing_status"] for profile in profiles]
     assert statuses == ["completed", "failed"]
+
+
+# --- Keeping results ---------------------------------------------------------
+
+UNREACHABLE = make_company(url="https://acme.com/", failed_urls=("https://acme.com/",))
+
+
+@pytest.fixture
+def earlier(monkeypatch: pytest.MonkeyPatch, output: Path) -> str:
+    """Write a good output, and return it."""
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE)])
+    assert main(["--enrich", "acme.com"]) == 0
+    return (output / "output.json").read_text(encoding="utf-8")
+
+
+def names(output: Path) -> list[str]:
+    return sorted(path.name for path in output.iterdir())
+
+
+def test_run_without_any_result_keeps_the_earlier_output(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    metrics = (output / "metrics.json").read_text(encoding="utf-8")
+    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    assert (output / "output.json").read_text(encoding="utf-8") == earlier
+    assert (output / "metrics.json").read_text(encoding="utf-8") == metrics
+    [failed] = json.loads((output / "failed.json").read_text(encoding="utf-8"))
+    assert failed["crawl_metadata"]["processing_status"] == "failed"
+    assert "stays as it was" in caplog.text
+    assert names(output) == ["failed.json", "failed_metrics.json", "metrics.json", "output.json"]
+
+
+def test_replaced_output_is_kept_once(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str
+) -> None:
+    use_fakes(monkeypatch, answer(leadership=[]), [make_company(ABOUT_PAGE), UNREACHABLE])
+
+    assert main(["--enrich", "acme.com", "bad.com"]) == 1
+
+    assert (output / "previous_output.json").read_text(encoding="utf-8") == earlier
+    assert len(json.loads((output / "output.json").read_text(encoding="utf-8"))) == 2
+
+
+@pytest.mark.parametrize("content", ["", "[]", '[{"website_url": "https://acme.com/"}]'])
+def test_useless_output_is_replaced_by_a_failure(
+    monkeypatch: pytest.MonkeyPatch, output: Path, content: str
+) -> None:
+    output.mkdir()
+    (output / "output.json").write_text(content, encoding="utf-8")
+    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    assert names(output) == ["metrics.json", "output.json"]
+    assert len(read(output, "output.json")) == 1
+
+
+def test_interrupted_run_keeps_what_was_finished(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    documents = [make_company(ABOUT_PAGE), make_company(ABOUT_PAGE, url="https://acme.org/")]
+    use_fakes(monkeypatch, answer(), documents)
+    enrich = enricher_module.enrich_company
+
+    async def interrupted(document: CompanyDocument, *others: Any) -> Any:
+        if document is documents[1]:
+            await asyncio.sleep(0.2)
+            raise KeyboardInterrupt
+        return await enrich(document, *others)
+
+    monkeypatch.setattr(enricher_module, "enrich_company", interrupted)
+
+    assert main(["--enrich", "acme.com", "acme.org"]) == 130
+
+    [finished] = [CompanyProfile.model_validate(item) for item in read(output, "partial.json")]
+    assert str(finished.website_url) == "https://acme.com/"
+    assert (output / "output.json").read_text(encoding="utf-8") == earlier
+    assert "1 companies were finished" in caplog.text
+
+
+def test_results_survive_if_the_output_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch, output: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE)])
+    (output / "output.json").mkdir(parents=True)  # As if another program was in the way.
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    assert len(read(output, "partial.json")) == 1
+    assert "could not be written" in caplog.text
 
 
 class FakeBrowser:

@@ -11,7 +11,7 @@ leaders, but not change what is found on the website's other pages.
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -82,16 +82,23 @@ class _Extraction:
 
 
 async def enrich_companies(
-    documents: Sequence[CompanyDocument], client: OllamaClient, settings: Settings
+    documents: Sequence[CompanyDocument],
+    client: OllamaClient,
+    settings: Settings,
+    on_result: Callable[[CompanyResult], None] = lambda _: None,
 ) -> list[CompanyResult]:
     """Extract every company's profile, in the given order.
 
-    The client limits how many requests run at once. ``client.check`` must have
-    been called before.
+    ``on_result`` is called with each result as soon as it is there. The client limits how
+    many requests run at once. ``client.check`` must have been called before.
     """
-    return await asyncio.gather(
-        *(enrich_company(document, client, settings) for document in documents)
-    )
+
+    async def enrich(document: CompanyDocument) -> CompanyResult:
+        result = await enrich_company(document, client, settings)
+        on_result(result)
+        return result
+
+    return await asyncio.gather(*map(enrich, documents))
 
 
 async def enrich_company(

@@ -229,6 +229,13 @@ class PageOutcome(StrEnum):
     ERROR = "error"  # An unexpected problem in the crawler itself.
 
 
+class Rendering(StrEnum):
+    """What was wrong with a page's main content when its scripts should have been done."""
+
+    LATE = "late"  # It appeared during a second, longer wait.
+    MISSING = "missing"  # It did not. The page may still have a menu or a footer.
+
+
 class PageResult(StrictModel):
     """One page and how loading it went.
 
@@ -245,6 +252,9 @@ class PageResult(StrictModel):
     title: str = ""
     html: str = Field(default="", repr=False, description="Rendered HTML.")
     found_by_search: bool = Field(**_false)
+    rendering: Rendering | None = Field(
+        **_unset, description="Only given if the main content was not there in time."
+    )
 
     @model_validator(mode="after")
     def _outcome_matches_content(self) -> Self:
@@ -308,6 +318,7 @@ class EmailMention(StrictModel):
     email: EmailStr
     source_url: HttpUrl
     context: str
+    is_domain_linked: bool = Field(**_false, description="The page links to its domain.")
 
 
 class ProfileMention(StrictModel):
@@ -440,17 +451,39 @@ class CompanyOverview(StrictModel):
     evidence: EvidenceList
 
 
+class SegmentKind(StrEnum):
+    """What a group of users has in common."""
+
+    INDUSTRY = "industry"  # Such as "Healthcare companies" or "Banks".
+    COMPANY_TYPE = "company_type"  # Such as "Startups" or "Small businesses".
+    ROLE = "role"  # What the users do. It does not say who decides about buying.
+
+
 class AudienceSegment(StrictModel):
     """One group of intended users or customers."""
 
     segment: Text
+    kind: SegmentKind | None = Field(
+        **_unset, description="Only given if the name of the group leaves no doubt."
+    )
     evidence: EvidenceList
+
+
+class ContactDomain(StrEnum):
+    """Whose domain a contact address is at."""
+
+    COMPANY = "company"  # The company's website, or a subdomain of it.
+    SIMILAR = "similar"  # Another one with its name, to which the contact page links.
+    THIRD_PARTY = "third_party"  # Such as an agency that the contact page names.
 
 
 class ContactPoint(StrictModel):
     """A publicly listed email address."""
 
     email: EmailStr
+    domain: ContactDomain | None = Field(
+        **_unset, description="Only given if the address is not at the company's own domain."
+    )
     evidence: EvidenceList
 
 

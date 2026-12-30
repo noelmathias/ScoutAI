@@ -11,13 +11,14 @@ What is recognised here only steers the crawler. Nothing of it is put into the p
 from collections.abc import Sequence
 
 from app.candidates import Person, find_groups, find_leaders, find_people
+from app.contacts import judge_address
 from app.highlights import find_highlights
 from app.leadership import is_top_role
 from app.leads import find_profile, without_known
 from app.pagetext import PageText, Source
 from app.passages import fingerprint
 from app.schemas import InformationNeed, PageDocument, SearchResult
-from app.urls import brand_pattern, is_company_address
+from app.urls import brand_pattern
 
 # With fewer, it is worth looking further. Reaching them does not prove completeness.
 ENOUGH_LEADERS = 3
@@ -53,7 +54,8 @@ class Findings:
         emails = [
             email
             for email in addresses
-            if email not in self.emails and is_company_address(email, self._domain)
+            if email not in self.emails
+            and judge_address((m for m in document.emails if m.email == email), self._domain)
         ]
         # A group may need a second page to count, so all pages are searched again.
         groups = [group.name for group in find_groups(pages, self._brand)]

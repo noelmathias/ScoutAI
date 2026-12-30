@@ -233,6 +233,22 @@ def test_navigation_labels_outside_nav_elements_are_not_content(
 # --- Emails ------------------------------------------------------------------
 
 
+def test_links_to_the_domain_of_an_address_are_noticed() -> None:
+    body = (
+        "<p>Contact info@acme.io, info@acme-login.com or info@acme.net</p>"
+        '<a href="https://www.acme.io/help">Help</a> <a href="https://[broken/">x</a>'
+        '<a href="https://docs.acme.net">Docs</a> <a href="mailto:info@acme-login.com">Mail</a>'
+    )
+
+    emails = prepare(crawled(html(article(INTRO) + body))).emails
+
+    assert {mention.email: mention.is_domain_linked for mention in emails} == {
+        "info@acme.io": True,
+        "info@acme-login.com": False,
+        "info@acme.net": True,
+    }
+
+
 def test_emails_are_found_normalised_and_deduplicated() -> None:
     document = prepare(
         crawled(html(article(f"{INTRO} Write to Sales@Acme.com or sales@acme.com."))),

@@ -255,6 +255,14 @@ def test_placeholder_text_is_rejected(value: str) -> None:
     assert exc_info.value.errors()[0]["loc"][0] == "role"
 
 
+def test_domain_of_a_contact_is_only_written_if_it_is_not_the_companys() -> None:
+    own = ContactPoint(email="info@acme.com").model_dump(mode="json")
+    agency = ContactPoint(email="acme@agency.com", domain="third_party").model_dump(mode="json")
+
+    assert own == {"email": "info@acme.com", "evidence": []}
+    assert agency["domain"] == "third_party"
+
+
 # --- LLM response ------------------------------------------------------------
 
 

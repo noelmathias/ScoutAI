@@ -1,6 +1,6 @@
 {
   "note": "Taken from output/metrics.json of the run that made output/output.json. That file is not committed, because the rest of it describes one computer: timings and token counts. 'predictions' is the fingerprint of the profiles in output/output.json, as in evaluation/report.json.",
-  "predictions": "df2d04a0679355ccbccede2d45936eb89d5ac10deaec605f57ee0035cc08b259",
+  "predictions": "d70ca76cff5d900cf8d7560942ae1b7e90304a3b7c9c9f17c80f6f15fb398b9a",
   "companies": [
     {
       "website_url": "https://postman.com/",

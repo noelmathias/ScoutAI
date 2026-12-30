@@ -9,7 +9,6 @@ from app.urls import (
     brand_name,
     brand_pattern,
     homepage_url,
-    is_company_address,
     is_excluded,
     is_in_scope,
     normalize_url,
@@ -305,18 +304,3 @@ def test_links_without_a_hint_are_not_visited(path: str, text: str) -> None:
 )
 def test_some_pages_are_excluded_whoever_links_to_them(url: str, excluded: bool) -> None:
     assert is_excluded(url, "acme.com") is excluded
-
-
-@pytest.mark.parametrize(
-    ("email", "expected"),
-    [
-        ("info@acme.com", True),
-        ("info@mail.acme.com", True),
-        ("info@acmehq.com", True),
-        ("info@acme.de", True),
-        ("info@umbrella.com", False),
-        ("info@acme.com.evil.org", False),
-    ],
-)
-def test_company_address(email: str, expected: bool) -> None:
-    assert is_company_address(email, "acme.com") is expected

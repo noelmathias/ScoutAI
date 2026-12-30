@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from app.browser import BrowserClient, Link
 from app.config import Settings
 from app.content_extractor import prepare_company
 from app.crawler import crawl_and_process, crawl_domains, failed_document
@@ -32,6 +33,28 @@ setTimeout(() => {
 </script></body></html>""" % TEXT
 
 
+HEADER = "<header>Acme home. Products. Pricing. Customers. Company. Sign in now.</header>"
+
+
+def late_page(script: str, header: str = "") -> str:
+    """Return a page whose text and link only exist once ``script`` has called ``show``."""
+    return f"""<html><head><title>Acme</title></head><body>{header}<div id="root"></div><script>
+    const show = () => document.getElementById("root").innerHTML =
+      '<p>{TEXT}</p><a href="/team">Team</a>';
+    {script}</script></body></html>"""
+
+
+LATE_PAGES = {
+    "/late/immediate": late_page("show();"),
+    "/late/timer": late_page("setTimeout(show, 1500);"),
+    "/late/network": late_page("fetch('/wait/1500').then(show);"),
+    "/late/chain": late_page("fetch('/wait/200').then(() => setTimeout(show, 800));"),
+    "/late/header": late_page("setTimeout(show, 1500);", HEADER),
+    "/late/empty": late_page(""),
+    "/late/only-header": late_page("", HEADER),
+}
+
+
 class LocalSite(BaseHTTPRequestHandler):
     """A small site with one page for each kind of problem."""
 
@@ -44,6 +67,15 @@ class LocalSite(BaseHTTPRequestHandler):
             self._send(200, "User-agent: *\nDisallow: /careers", "text/plain")
         elif self.path == "/":
             self._send(200, SCRIPT_PAGE)
+        elif self.path in LATE_PAGES:
+            self._send(200, LATE_PAGES[self.path])
+        elif self.path.startswith("/wait/"):
+            time.sleep(int(self.path.removeprefix("/wait/")) / 1000)
+            self._send(200, "{}")
+        elif self.path.startswith("/people"):  # Page 1 has no number.
+            number = int(self.path.partition("=")[2] or 1)
+            next_page = f'<a rel="next" href="/people?page={number + 1}">More</a>'
+            self._send(200, plain.replace("</body>", f"{next_page}</body>"))
         elif self.path == "/about":
             self._send(200, plain)
         elif self.path == "/team":  # Fails once.
@@ -98,6 +130,47 @@ def test_local_site_with_every_kind_of_problem(local_site: str) -> None:
     assert TEXT.strip() in result.pages[0].html
     assert {page.url.path: page.attempts for page in result.pages}["/team"] == 2
     assert not {"/login", "/careers", "/logo.png"} & set(LocalSite.requests)
+
+
+def test_local_pages_with_late_content(local_site: str) -> None:
+    async def run() -> dict[str, tuple[bool, int, str | None]]:
+        settings = Settings(render_wait_ms=1000, render_retry_ms=3000, max_concurrent_pages=4)
+        async with BrowserClient(settings) as browser:
+            pages = await asyncio.gather(*(browser.load(local_site + p) for p in LATE_PAGES))
+        return {
+            path[6:]: (TEXT.strip() in page.text, len(page.links), page.rendering)
+            for path, page in zip(LATE_PAGES, pages, strict=True)
+        }
+
+    assert asyncio.run(run()) == {
+        "immediate": (True, 1, None),
+        "timer": (True, 1, "late"),
+        "network": (True, 1, "late"),
+        "chain": (True, 1, "late"),
+        "header": (True, 1, "late"),
+        "empty": (False, 0, "missing"),
+        "only-header": (False, 0, "missing"),
+    }
+
+
+def test_local_list_marks_its_next_page(local_site: str) -> None:
+    async def run() -> tuple[Link, ...]:
+        async with BrowserClient(Settings()) as browser:
+            return (await browser.load(f"{local_site}/people?page=2")).links
+
+    assert asyncio.run(run()) == (Link(f"{local_site}/people?page=3", "More", is_next=True),)
+
+
+def test_local_crawl_survives_a_browser_crash(local_site: str) -> None:
+    async def run() -> list[str]:
+        async with BrowserClient(Settings()) as browser:
+            first = await browser.load(f"{local_site}/about")
+            assert browser._browser is not None
+            await browser._browser.close()  # As if the process had ended.
+            second = await browser.load(f"{local_site}/about")
+            return [page.text for page in (first, second)]
+
+    assert [TEXT.strip() in text for text in asyncio.run(run())] == [True, True]
 
 
 @pytest.mark.parametrize("domain", ["postman.com", "supabase.com", "vapi.ai"])

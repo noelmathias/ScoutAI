@@ -387,3 +387,85 @@ def test_number_of_new_links_is_reported(missing: Any) -> None:
     assert (frontier.add(links), frontier.add(links)) == (1, 0)
     assert frontier.pop(missing) == "https://acme.com/team"
     assert frontier.add(links) == 0
+
+
+# --- Lists with several pages ------------------------------------------------
+
+
+def numbered(path: str, count: int = 9) -> list[Link]:
+    return [Link(f"https://acme.com{path}?page={n}", str(n)) for n in range(1, count + 1)]
+
+
+def visited(frontier: Frontier, path: str, links: list[Link], text: str = "") -> list[str]:
+    """Follow a list as the crawler does, and return the pages that were handed out."""
+    frontier.add([Link(f"https://acme.com{path}", text)])
+    urls = []
+    while url := frontier.pop([LEADERS], indexes=True):
+        urls.append(url.removeprefix("https://acme.com"))
+        frontier.add_next_page(links, url, url)
+        frontier.add(links)
+    return urls
+
+
+@pytest.mark.parametrize(("path", "text"), [("/team", ""), ("/blog", "Blog"), ("/press", "")])
+def test_lists_are_followed_for_two_more_pages(path: str, text: str) -> None:
+    urls = visited(Frontier(DOMAIN), path, numbered(path), text)
+
+    assert urls == [path, f"{path}?page=2", f"{path}?page=3"]
+
+
+@pytest.mark.parametrize(("path", "text"), [("/pricing", ""), ("/customers", ""), ("/about", "")])
+def test_other_lists_are_not_followed(path: str, text: str) -> None:
+    assert visited(Frontier(DOMAIN), path, numbered(path), text) == [path]
+
+
+def test_article_is_not_a_list() -> None:
+    path = "/blog/meet-our-ceo"
+
+    assert visited(Frontier(DOMAIN), path, numbered(path), "Meet our CEO") == [path]
+
+
+def test_first_page_is_the_list_itself() -> None:
+    frontier = Frontier(DOMAIN)
+
+    added = frontier.add(
+        [Link("https://acme.com/team", "Team"), Link("https://acme.com/team?page=1", "Team")]
+    )
+
+    assert (added, frontier.pop()) == (1, "https://acme.com/team")
+    assert frontier.pop() is None
+
+
+def test_next_page_is_only_of_use_while_leaders_are_missing() -> None:
+    frontier = Frontier(DOMAIN)
+    frontier.add([Link("https://acme.com/team", "")])
+    frontier.add_next_page(numbered("/team"), frontier.pop() or "", "https://acme.com/team")
+
+    assert frontier.best([LINKEDIN, CONTACT]) is None
+    assert frontier.best([LEADERS]) == "https://acme.com/team?page=2"
+
+
+def test_next_news_page_waits_like_the_list_itself() -> None:
+    frontier = Frontier(DOMAIN)
+    frontier.add([Link("https://acme.com/blog", "Blog")])
+    url = frontier.pop([LEADERS], indexes=True) or ""
+    frontier.add_next_page(numbered("/blog"), url, url)
+
+    assert frontier.best([LEADERS]) is None
+    assert frontier.best([LEADERS], indexes=True) == "https://acme.com/blog?page=2"
+
+
+def test_redirected_list_is_followed_where_it_led_to() -> None:
+    frontier = Frontier(DOMAIN)
+    frontier.add([Link("https://acme.com/team", "")])
+    url = frontier.pop() or ""
+
+    added = frontier.add_next_page(numbered("/company/people"), url, f"{url[:16]}/company/people")
+
+    assert (added, frontier.pop()) == (1, "https://acme.com/company/people?page=2")
+
+
+def test_list_that_leads_in_circles_ends() -> None:
+    circle = [Link(f"https://acme.com/team?cursor={c}", "Next") for c in "ab"]
+
+    assert len(visited(Frontier(DOMAIN), "/team", circle)) == 3

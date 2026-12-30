@@ -453,6 +453,17 @@ def test_segment_gets_evidence_from_other_pages_about_the_same_group() -> None:
     assert len(other.facts.target_audience[0].evidence) == 1  # Not about developers as such.
 
 
+def test_segment_gets_a_kind_only_if_its_name_is_clear() -> None:
+    page = make_page("Acme is made for developers, startups and individuals.")
+    quote = "Acme is made for developers, startups and individuals"
+    claims = [segment(quote, name=name) for name in ("developers", "startups", "individuals")]
+
+    report = validate(make_claims(target_audience=claims), make_company(page))
+
+    kinds = {found.segment: found.kind for found in report.facts.target_audience}
+    assert kinds == {"Developers": "role", "Startups": "company_type", "Individuals": None}
+
+
 def test_segments_for_the_same_group_are_merged() -> None:
     claims = [
         segment("a scheduling platform for dental clinics", name=name)
@@ -489,6 +500,32 @@ def test_addresses_that_are_not_the_companys_are_rejected(email: str, reason: st
     assert reason in reasons(report)
 
 
+def test_address_elsewhere_needs_an_official_page_and_is_marked() -> None:
+    warning = "Beware of phishing: info@fake-acme.com is not us."
+    agency = "Press inquiries: acme@agency.com"
+    url = "https://acme.com/press"
+    home = make_page(f"Write to hello@acme.com\n\n{agency}", emails={"hello@acme.com": "x"})
+    press = make_page(
+        f"{agency}\n\n{warning}",
+        url,
+        emails={"acme@agency.com": agency, "info@fake-acme.com": warning},
+    )
+    claims = [
+        {**contact("acme@agency.com", agency), "source_id": "S2"},
+        {**contact("info@fake-acme.com", warning), "source_id": "S2"},
+    ]
+
+    for asked in (claims, []):  # Whether or not the LLM names them.
+        report = validate(make_claims(contact_points=asked), make_company(home, press))
+
+        found = {point.email: point for point in report.facts.contact_points}
+        assert {email: point.domain for email, point in found.items()} == {
+            "acme@agency.com": "third_party",
+            "hello@acme.com": None,
+        }
+        assert str(found["acme@agency.com"].evidence[0].source_url) == url
+
+
 def test_quotation_must_contain_the_address() -> None:
     claim = contact("hello@acme.com", "Acme helps clinics fill empty appointments.")
 
@@ -511,13 +548,22 @@ def test_addresses_the_llm_left_out_are_added_with_their_source() -> None:
     assert report.added_by_program == 2
 
 
-def test_addresses_on_subdomains_and_sister_domains_belong_to_the_company() -> None:
+def test_sister_domains_only_belong_to_the_company_if_its_contact_page_links_them() -> None:
     addresses = ["help@support.acme.com", "sales@acme.io", "team@acmehq.com"]
-    page = make_page("Text", emails=dict.fromkeys(addresses, "Contact"))
+    page = make_page(
+        "Text", "https://acme.com/contact", emails=dict.fromkeys(addresses, "Contact")
+    )
+    linked = [mention.model_copy(update={"is_domain_linked": True}) for mention in page.emails]
 
-    report = validate(make_claims(contact_points=[]), make_company(page))
+    alone = validate(make_claims(contact_points=[]), make_company(page))
+    proven = validate(
+        make_claims(contact_points=[]),
+        make_company(page.model_copy(update={"emails": linked})),
+    )
 
-    assert [c.email for c in report.facts.contact_points] == addresses
+    assert [c.email for c in alone.facts.contact_points] == addresses[:1]
+    found = {c.email: c.domain for c in proven.facts.contact_points}
+    assert found == dict(zip(addresses, [None, "similar", "similar"], strict=True))
 
 
 @pytest.mark.parametrize(

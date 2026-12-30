@@ -13,9 +13,10 @@ import logging
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TypeVar
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString, PageElement, PreformattedString
@@ -48,6 +49,7 @@ from app.schemas import (
     PageOutcome,
     PageResult,
     ProfileMention,
+    Rendering,
 )
 from app.urls import is_in_scope, normalize_url, site_domain
 from app.utils import log_fields
@@ -327,6 +329,8 @@ class _PageContent:
 def read_page(page: PageResult, max_html_chars: int) -> _PageContent:
     """Extract everything useful from one page. Never raises for bad pages."""
     content = _PageContent(page, title=clean_text(page.title))
+    if page.rendering is Rendering.MISSING:
+        content.warnings.append("The main content was still missing when the page was read")
     try:
         _read_html(content, max_html_chars)
     except Exception as exc:  # One page must never stop the company's processing.
@@ -357,7 +361,8 @@ def _read_html(content: _PageContent, max_html_chars: int) -> None:
     _write_out_addresses(soup)
     visible = html_blocks(soup, keep_labels=True)
     content.visible_chars = sum(len(block.text) for block in visible)
-    content.emails = _collect_emails(visible, source_url)
+    hosts = {urlsplit(str(a["href"]).strip()).hostname or "" for a in _web_links(soup)}
+    content.emails = _collect_emails(visible, source_url, hosts)
 
     _remove_page_chrome(soup)
     _extract_main_content(content, soup)
@@ -386,7 +391,21 @@ def _read_metadata(content: _PageContent, soup: BeautifulSoup) -> None:
             content.canonical_url = canonical
 
 
-def _collect_emails(blocks: Sequence[Block], source_url: str) -> list[EmailMention]:
+def _web_links(soup: BeautifulSoup) -> list[Tag]:
+    """Return the links to web pages. Addresses that cannot be read are left out."""
+    links = []
+    for anchor in soup.find_all("a", href=re.compile(r"^\s*https?://", re.IGNORECASE)):
+        with suppress(ValueError):
+            urlsplit(str(anchor["href"]).strip())
+            links.append(anchor)
+    return links
+
+
+def _collect_emails(
+    blocks: Sequence[Block], source_url: str, linked_hosts: Iterable[str] = ()
+) -> list[EmailMention]:
+    """Find the addresses in the text, each with the words around it."""
+    linked = {host.removeprefix("www.") for host in linked_hosts}
     mentions: list[EmailMention] = []
     heading = ""
     for block in blocks:
@@ -398,7 +417,13 @@ def _collect_emails(blocks: Sequence[Block], source_url: str) -> list[EmailMenti
             context = f"{heading}: {block.text}" if alone and heading else block.text
             mentions.append(
                 EmailMention(
-                    email=email, source_url=source_url, context=context[:MAX_CONTEXT_CHARS]
+                    email=email,
+                    source_url=source_url,
+                    context=context[:MAX_CONTEXT_CHARS],
+                    is_domain_linked=any(
+                        is_in_scope(f"https://{host}/", email.rpartition("@")[2])
+                        for host in linked
+                    ),
                 )
             )
     return _first_of_each(mentions, lambda mention: mention.email)

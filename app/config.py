@@ -84,6 +84,12 @@ class Settings(BaseSettings):
         le=30_000,
         description="Longest wait for scripts to finish rendering a loaded page.",
     )
+    render_retry_ms: int = Field(
+        default=5_000,
+        ge=0,
+        le=30_000,
+        description="Further wait, once per page, if its main content is still missing.",
+    )
 
     max_pages_per_domain: int = Field(default=8, ge=1, le=50)
     max_page_attempts: int = Field(
