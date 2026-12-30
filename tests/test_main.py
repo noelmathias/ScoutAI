@@ -229,6 +229,76 @@ def test_section_that_failed_makes_a_run_incomplete(
     assert statuses(output, "partial.json") == ["partial"]
 
 
+@pytest.mark.parametrize("failure", ["timeout", "HTTP 500", "cut off", "malformed"])
+def test_failed_second_request_keeps_the_earlier_output(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes], failure: str
+) -> None:
+    replies = iter([answer(target_audience=[])])
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": []})
+        if first := next(replies, None):
+            return httpx.Response(200, json={"message": {"content": json.dumps(first)}})
+        if failure == "timeout":
+            raise httpx.ReadTimeout("no answer")
+        if failure == "HTTP 500":
+            return httpx.Response(500)
+        reason = "length" if failure == "cut off" else "stop"
+        reply = {"message": {"content": '{"company_overview": ['}, "done_reason": reason}
+        return httpx.Response(200, json=reply)
+
+    async def sleep(_: float) -> None:
+        pass
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(main_module, "OllamaClient", lambda s: OllamaClient(s, transport))
+    monkeypatch.setattr("app.llm.asyncio.sleep", sleep)
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    written = files(output)
+    assert {name: written.pop(name) for name in earlier} == earlier
+    assert set(written) == {"partial.json", "partial_metrics.json"}
+    [profile] = read(output, "partial.json")
+    assert profile["target_audience"]["status"] == "failed"
+    assert profile["company_overview"]["status"] == "found"
+    assert profile["crawl_metadata"]["processing_status"] == "partial"
+
+
+@pytest.mark.parametrize("attempts", ["1", "2"])
+@pytest.mark.parametrize("missing", [["company_overview"], ["target_audience"], "all"])
+def test_empty_answer_keeps_the_earlier_output(
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+    earlier: dict[str, bytes],
+    missing: list[str] | str,
+    attempts: str,
+) -> None:
+    monkeypatch.setenv("LLM_MAX_ATTEMPTS", attempts)
+    empty = dict.fromkeys(answer() if missing == "all" else missing, [])
+    use_fakes(monkeypatch, answer(**empty), [make_company(ABOUT_PAGE)])
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    written = files(output)
+    assert {name: written.pop(name) for name in earlier} == earlier
+    assert set(written) == {"partial.json", "partial_metrics.json"}
+
+
+def test_run_with_only_a_further_group_missing_is_complete(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes]
+) -> None:
+    more = make_page("# API\n\n## Built for developers, ready for work", "https://acme.com/api")
+    docs = make_page("# Docs\n\nDevelopers can use the API at once.", "https://docs.acme.com/")
+    events = use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE, more, docs)])
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    assert events.count("/api/chat") == 2  # The second request asked for "developers".
+    assert files(output)["previous_output.json"] == earlier["output.json"]
+
+
 def test_page_that_did_not_load_does_not_make_a_run_incomplete(
     monkeypatch: pytest.MonkeyPatch, output: Path
 ) -> None:
@@ -316,7 +386,7 @@ def test_no_file_changes_if_one_cannot_be_replaced(
         return replace(self, target)
 
     monkeypatch.setattr(Path, "replace", fail_if_locked)
-    use_fakes(monkeypatch, answer(target_audience=[]), [make_company(ABOUT_PAGE)])
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE, url="https://acme.org/")])
 
     assert main(["--enrich", "acme.com"]) == 1
 

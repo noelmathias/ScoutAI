@@ -197,6 +197,103 @@ def test_overview_that_stays_unsupported_is_a_failure() -> None:
     assert result.profile.crawl_metadata.processing_status is ProcessingStatus.PARTIAL
 
 
+FAILED_REQUESTS = [
+    (httpx.ReadTimeout("no answer"), "did not answer in time"),
+    (httpx.Response(500), "HTTP 500"),
+    ('{"company_overview": [...', "cut off"),
+    ('{"company_overview": "text"}', "required form"),
+]
+
+
+@pytest.fixture
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def sleep(_: float) -> None:
+        pass
+
+    monkeypatch.setattr("app.llm.asyncio.sleep", sleep)
+
+
+@pytest.mark.usefixtures("no_waiting")
+@pytest.mark.parametrize(("reply", "error"), FAILED_REQUESTS)
+@pytest.mark.parametrize("section", ["company_overview", "target_audience"])
+def test_section_is_failed_if_the_request_for_it_failed(
+    section: str, reply: Any, error: str
+) -> None:
+    [result] = enrich(FakeOllama(answer(**{section: []}), reply))
+
+    profile = result.profile
+    others = {"company_overview", "target_audience", "contact_points", "leadership"} - {section}
+    assert getattr(profile, section).status is FAILED
+    assert error in getattr(profile, section).error
+    assert all(getattr(profile, name).status is FOUND for name in others)
+    assert profile.crawl_metadata.processing_status is ProcessingStatus.PARTIAL
+    assert error in result.metrics.error
+
+
+@pytest.mark.parametrize("attempts", [1, 2, 3])
+@pytest.mark.parametrize("section", ["company_overview", "target_audience"])
+def test_empty_answer_is_no_proof_that_the_website_has_nothing(
+    section: str, attempts: int
+) -> None:
+    server = FakeOllama(answer(**{section: []}))
+
+    [result] = enrich(server, llm_max_attempts=attempts)
+
+    assert len(server.requests) == attempts
+    assert getattr(result.profile, section).status is FAILED
+    assert "gave no answer" in getattr(result.profile, section).error
+    assert result.profile.crawl_metadata.processing_status is ProcessingStatus.PARTIAL
+
+
+@pytest.mark.parametrize("attempts", [1, 2])
+def test_contacts_and_leaders_may_be_missing(attempts: int) -> None:
+    page = make_page(ABOUT_TEXT.partition("## Leadership")[0])
+    server = FakeOllama(answer(contact_points=[], leadership=[]))
+
+    [result] = enrich(server, make_company(page), llm_max_attempts=attempts)
+
+    assert len(server.requests) == 1
+    assert statuses(result.profile) == [FOUND, FOUND, NOT_FOUND, NOT_FOUND]
+
+
+def test_empty_answer_about_a_further_group_is_no_failure() -> None:
+    """The audience was found, and only the group "developers" was asked for again."""
+    nothing = answer(company_overview=[], target_audience=[], leadership=[])
+    server = FakeOllama(BASICS | {"leadership": []}, nothing)
+
+    [result] = enrich(server, make_company(HOME, DOCS, PRODUCT))
+
+    assert len(server.requests) == 2
+    assert statuses(result.profile) == [FOUND, FOUND, NOT_FOUND, NOT_FOUND]
+    assert result.metrics.candidates.left_out == ["target_audience: developers"]
+    assert result.metrics.error is None
+
+
+def test_later_good_answer_makes_up_for_a_failed_request() -> None:
+    server = FakeOllama(answer(target_audience=[]), "not JSON", answer())
+
+    [result] = enrich(server, llm_max_attempts=3)
+
+    assert len(server.requests) == 3
+    assert statuses(result.profile) == [FOUND] * 4
+    assert result.metrics.error is None
+
+
+@pytest.mark.usefixtures("no_waiting")
+@pytest.mark.parametrize(("reply", "error"), FAILED_REQUESTS)
+def test_failed_request_does_not_fail_sections_that_were_found_or_may_be_missing(
+    reply: Any, error: str
+) -> None:
+    """The second request is only about the overlooked group "developers"."""
+    server = FakeOllama(BASICS | {"leadership": []}, reply)
+
+    [result] = enrich(server, make_company(HOME, DOCS, PRODUCT))
+
+    assert len(server.requests) >= 2
+    assert statuses(result.profile) == [FOUND, FOUND, NOT_FOUND, NOT_FOUND]
+    assert error in result.metrics.error
+
+
 def test_prompt_that_is_too_long_is_sent_again_with_less_content() -> None:
     too_long = httpx.Response(
         400, json={"error": "request (9000 tokens) exceeds the available context size"}

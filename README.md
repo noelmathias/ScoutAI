@@ -113,8 +113,8 @@ replaces the sample output; `git restore output/output.json` brings it back.
 - `output/output.json` is only replaced if every company of the run succeeded. If one failed,
   all results are in `output/partial.json` and `output/partial_metrics.json`, and an earlier
   `output.json` stays as it was. A company has failed if the LLM gave no usable answer, or if
-  one of the four sections could not be worked on. A few pages that did not load, or a section
-  that was searched without finding anything, are no failure.
+  one of the four sections could not be worked on. An overview or audience that is still missing
+  is a failure too. A few pages that did not load, or missing contacts and leaders, are not.
 - The output that a run replaces is kept as `output/previous_output.json`, but only the last one.
   A damaged `output.json` never replaces a complete one that was kept before.
 - Files are written next to the old ones first, and only then take their places. A crash or a
@@ -947,7 +947,8 @@ makes sure that it stays this way.
 - **Missing is not the same as failed.** `not_found` means the pages were read, but no
   supported information came out. Usually the website does not publish it, but the LLM
   may also have overlooked it. `failed` means extraction did not work, and always
-  includes an `error`.
+  includes an `error`. Every website says what the company does and for whom, so a missing
+  overview or audience counts as `failed`. Contacts and leaders can be `not_found`.
 - **Facts carry their sources.** Evidence only cites pages that were loaded. A leader's evidence
   is about the name and job title, not about the LinkedIn profile.
 - **LinkedIn profiles say where they come from**, in `linkedin_url_source` and

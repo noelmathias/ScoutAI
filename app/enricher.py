@@ -205,6 +205,7 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
         )
         work.report = work.report.merge(report) if work.has_answer else report
         work.has_answer = True
+        error = None  # Of an earlier request, which this answer makes up for.
         facts, candidates = work.report.facts, prompt.candidates
         groups, people = candidates.missing_groups(facts), candidates.missing_people(facts)
         missing = [] if facts.company_overview else ["company_overview"]
@@ -218,6 +219,8 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
         correction = _explain(missing, report, groups, people)
     if not work.has_answer:
         raise error or LlmResponseError("The LLM gave no answer")
+    if error:  # What the earlier answers have found stays.
+        work.error = str(error)
 
 
 def _without_found_pages(document: CompanyDocument) -> CompanyDocument:
@@ -344,8 +347,13 @@ def _section(work: _Extraction, name: str, data: object) -> Section:
         error = None  # The program has searched the pages itself.
     elif not work.has_answer:
         error = work.error
-    elif name in ("company_overview", "target_audience") and work.report.has_rejections(name):
-        error = "The LLM's answer was not supported by the pages"
+    elif name in ("company_overview", "target_audience"):
+        # Every website has these. An empty answer does not prove the opposite, because the
+        # LLM may have overlooked them, and a second request does not allow it.
+        if work.report.has_rejections(name):
+            error = "The LLM's answer was not supported by the pages"
+        else:
+            error = work.error or "The LLM gave no answer for this section"
     else:
         error = None
     status = SectionStatus.FAILED if error else SectionStatus.NOT_FOUND
