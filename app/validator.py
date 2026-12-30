@@ -77,24 +77,71 @@ class Rejection:
     reason: str
 
 
+@dataclass(frozen=True, slots=True)
+class CheckedClaim:
+    """What became of one claim of the LLM."""
+
+    section: str
+    statement: str  # What is claimed, without the quotation. Equal for repeated claims.
+    is_supported: bool = False
+    is_verified: bool = False  # The quotation is on the cited page.
+    is_corrected: bool = False  # It is on another page than the cited one.
+
+
 @dataclass(slots=True)
 class ValidationReport:
-    """The confirmed facts, and how many claims it took to get them."""
+    """The confirmed facts, and how many claims it took to get them.
+
+    A repeated claim counts once, in the same answer or a later one. Otherwise, repeating
+    a confirmed claim would improve the statistics and the score.
+    """
 
     facts: ExtractedFacts
-    claims: int = 0
-    quotations_verified: int = 0  # On the cited page. Every claim has one quotation.
-    sources_corrected: int = 0  # Quotations that are on another page than the cited one.
-    claims_supported: int = 0
+    checked: list[CheckedClaim] = field(default_factory=list)  # Including repeated ones.
     added_by_program: int = 0  # Contact addresses that the LLM left out.
     profiles: list[ProfileRecord] = field(default_factory=list)  # Where they were found.
     rejections: list[Rejection] = field(default_factory=list)
+
+    @property
+    def claims(self) -> int:
+        return len(self._distinct_claims())
+
+    @property
+    def claims_supported(self) -> int:
+        return sum(same[0].is_supported for same in self._distinct_claims())
+
+    @property
+    def quotations_verified(self) -> int:
+        """Count the claims that cite the right page every time, so repeating hides nothing."""
+        return sum(all(c.is_verified for c in same) for same in self._distinct_claims())
+
+    @property
+    def sources_corrected(self) -> int:
+        return sum(any(c.is_corrected for c in same) for same in self._distinct_claims())
+
+    def _distinct_claims(self) -> list[list[CheckedClaim]]:
+        """Put repeated claims together.
+
+        Confirmed claims are the same if they end up as one entry of the profile. A claim
+        that was confirmed once and rejected once counts as two, because one was wrong.
+        """
+        audience = "target_audience"
+        entries = _entry_names(
+            c.statement for c in self.checked if c.is_supported and c.section == audience
+        )
+        same: dict[Hashable, list[CheckedClaim]] = {}
+        for claim in self.checked:
+            is_segment = claim.is_supported and claim.section == audience
+            statement = entries[claim.statement] if is_segment else claim.statement
+            key = (claim.section, claim.is_supported, statement)
+            same.setdefault(key, []).append(claim)
+        return list(same.values())
 
     def has_rejections(self, section: str) -> bool:
         return any(rejection.section == section for rejection in self.rejections)
 
     def merge(self, later: "ValidationReport") -> "ValidationReport":
-        """Add what a later answer found, and add up the counts.
+        """Add what a later answer found, and the claims that it took.
 
         Claims rejected the first time still count, so a second attempt cannot hide
         that the first one was wrong.
@@ -110,13 +157,10 @@ class ValidationReport:
                 contact_points=mine.contact_points or theirs.contact_points,
                 leadership=leadership,
             ),
-            claims=self.claims + later.claims,
-            quotations_verified=self.quotations_verified + later.quotations_verified,
-            sources_corrected=self.sources_corrected + later.sources_corrected,
-            claims_supported=self.claims_supported + later.claims_supported,
+            checked=[*self.checked, *later.checked],
             added_by_program=self.added_by_program,
             profiles=[profile for key, profile in profiles.items() if key in kept],
-            rejections=[*self.rejections, *later.rejections],
+            rejections=list(dict.fromkeys([*self.rejections, *later.rejections])),
         )
 
 
@@ -143,43 +187,65 @@ class _Validator:
         )
 
     def run(self, claims: ExtractedClaims) -> ValidationReport:
-        overview = self._check("company_overview", claims.company_overview, self._sentence)
+        overview = self._check(
+            "company_overview", claims.company_overview, self._sentence, _sentence_key
+        )
         groups = [single for claim in claims.target_audience for single in _split_groups(claim)]
-        audience = self._check("target_audience", groups, self._segment)
-        contacts = self._check("contact_points", claims.contact_points, self._contact)
-        leaders = self._check("leadership", claims.leadership, self._leader)
+        audience = self._check("target_audience", groups, self._segment, _segment_key)
+        contacts = self._check(
+            "contact_points", claims.contact_points, self._contact, _contact_key
+        )
+        leaders = self._check("leadership", claims.leadership, self._leader, _person_key)
         self._report.facts = ExtractedFacts(
-            company_overview=self._overview(overview),
+            company_overview=self._overview(_distinct(overview, _sentence_key)),
             target_audience=_distinct_groups(audience),
-            contact_points=self._complete(_distinct(contacts, lambda c: c.email)),
+            contact_points=self._complete(_distinct(contacts, _contact_key)),
             leadership=_distinct_people(leaders),
         )
         return self._report
 
     def _check(
-        self, section: str, claims: Iterable[C], rule: Callable[[C, PageText, str], F]
+        self,
+        section: str,
+        claims: Iterable[C],
+        rule: Callable[[C, PageText, str], F],
+        key: Callable[[F], str],
     ) -> list[F]:
-        """Apply the rule of a section to its claims, and count the results."""
+        """Apply the rule of a section to its claims, and record the results.
+
+        Facts with the same ``key`` are the same claim.
+        """
         facts = []
         for claim in claims:
-            self._report.claims += 1
+            values = claim.model_dump(exclude={"source_id", "quote", "linkedin_url"}).values()
+            statement = plain(", ".join(values))
+            page = problem = None
             try:
                 page, quote = self._find_quotation(claim)
                 fact = rule(claim, page, quote)
             except NotConfirmed as exc:
-                self._reject(section, claim, str(exc))
+                problem = str(exc)
             except ValidationError as exc:
-                self._reject(section, claim, exc.errors()[0]["msg"])
+                problem = exc.errors()[0]["msg"]
             else:
-                self._report.claims_supported += 1
                 facts.append(fact)
+            if problem is not None:
+                self._reject(section, statement[:MAX_QUOTE_CHARS], problem)
+            self._report.checked.append(
+                CheckedClaim(
+                    section,
+                    key(fact) if problem is None else _normalised(statement),
+                    is_supported=problem is None,
+                    is_verified=page is not None and page.id == claim.source_id,
+                    is_corrected=page is not None and page.id != claim.source_id,
+                )
+            )
         return facts
 
-    def _reject(self, section: str, claim: Claim, reason: str) -> None:
-        values = claim.model_dump(exclude={"source_id", "quote", "linkedin_url"}).values()
-        self._report.rejections.append(
-            Rejection(section, plain(", ".join(values))[:MAX_QUOTE_CHARS], reason)
-        )
+    def _reject(self, section: str, claim: str, reason: str) -> None:
+        rejection = Rejection(section, claim, reason)
+        if rejection not in self._report.rejections:
+            self._report.rejections.append(rejection)
 
     def _find_quotation(self, claim: Claim) -> tuple[PageText, str]:
         """Look the quotation up in the page that the claim cites.
@@ -197,12 +263,10 @@ class _Validator:
         if length < MIN_QUOTE_WORDS:
             raise NotConfirmed("the quotation is too short to prove anything")
         if page.contains(quote):
-            self._report.quotations_verified += 1
             return page, quote
         others = [other for other in self._pages.values() if other.contains(quote)]
         if not others or length < MIN_MOVED_QUOTE_WORDS:
             raise NotConfirmed("the quotation is not on the cited page")
-        self._report.sources_corrected += 1
         return others[0], quote
 
     # --- Overview and audience -----------------------------------------------
@@ -275,9 +339,7 @@ class _Validator:
                 evidence=_distinct(chain.from_iterable(evidence), lambda e: e.quote),
             )
         except ValidationError as exc:
-            self._report.rejections.append(
-                Rejection("company_overview", " ".join(texts), exc.errors()[0]["msg"])
-            )
+            self._reject("company_overview", " ".join(texts), exc.errors()[0]["msg"])
             return None
 
     def _segment(self, claim: AudienceClaim, page: PageText, quote: str) -> AudienceSegment:
@@ -454,12 +516,10 @@ class _Validator:
                     search_result_title=result.title,
                 )
         profile = str(record.linkedin_url) if record else None
-        if record:
+        if record and record not in self._report.profiles:
             self._report.profiles.append(record)
         if claim.linkedin_url and claim.linkedin_url.strip() != profile:
-            self._report.rejections.append(
-                Rejection("leadership", f"{name}: LinkedIn profile", "not linked to this person")
-            )
+            self._reject("leadership", f"{name}: LinkedIn profile", "not linked to this person")
         return record
 
 
@@ -539,6 +599,22 @@ def _distinct_groups(segments: Iterable[AudienceSegment]) -> list[AudienceSegmen
     return result
 
 
+def _entry_names(names: Iterable[str]) -> dict[str, str]:
+    """Return for each group the name of the segment that ``_distinct_groups`` makes of it."""
+    same: dict[Hashable, list[str]] = {}
+    for name in names:
+        same.setdefault(group_key(name), []).append(name)
+    shortest = {
+        name: min(group, key=lambda n: len(n.split())) for group in same.values() for name in group
+    }
+
+    def entry(name: str) -> str:
+        broader = [other for other in shortest.values() if only_describes(name, other)]
+        return entry(min(broader, key=len)) if broader else name
+
+    return {name: entry(kept) for name, kept in shortest.items()}
+
+
 def _words_in_name(item: AudienceSegment) -> int:
     return len(item.segment.split())
 
@@ -559,7 +635,31 @@ def _as_one(kept: AudienceSegment, others: Iterable[AudienceSegment]) -> Audienc
 
 
 def _distinct_people(members: Iterable[TeamMember]) -> list[TeamMember]:
-    return _distinct(members, lambda member: fingerprint(member.name))
+    return _distinct(members, _person_key)
+
+
+# What makes two facts of a section the same claim.
+
+
+def _sentence_key(part: tuple[str, list[Evidence]]) -> str:
+    return _normalised(part[0])
+
+
+def _segment_key(item: AudienceSegment) -> str:
+    return item.segment  # ``_entry_names`` finds the other names of the same group.
+
+
+def _contact_key(contact: ContactPoint) -> str:
+    return contact.email
+
+
+def _person_key(member: TeamMember) -> str:
+    return fingerprint(member.name)
+
+
+def _normalised(text: str) -> str:
+    """Leave out what does not change a statement: capitals and the full stop."""
+    return plain(text).lower().rstrip(".!? ")
 
 
 def _split_groups(claim: AudienceClaim) -> list[AudienceClaim]:
@@ -628,7 +728,8 @@ def score_confidence(
     * ``field_coverage`` is the weighted share of sections that were found. A section
       that is not on the website counts half, a failed one nothing.
     * ``evidence_coverage`` is the share of claims whose quotation is on the cited page.
-    * ``validation_pass_rate`` is the share of claims that passed every check.
+    * ``validation_pass_rate`` is the share of claims that passed every check. In both, a
+      claim that the LLM repeats counts once.
     * ``source_coverage`` is the number of pages cited, out of three.
     * ``crawl_coverage`` is the share of visited pages that loaded.
 

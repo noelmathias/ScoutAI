@@ -173,7 +173,7 @@ def test_rejected_overview_is_asked_for_again_with_the_reason() -> None:
     assert "Do not repeat a rejected item with the same quote" in correction
     assert server.requests[1]["format"]["properties"]["leadership"]["maxItems"] == 0
     assert statuses(result.profile) == [FOUND] * 4
-    assert result.metrics.claims.rejected == 2
+    assert result.metrics.claims.rejected == 1  # The same claim twice.
     assert result.profile.confidence_score < 0.95
 
 
@@ -279,6 +279,20 @@ def test_audience_of_nothing_but_things_is_a_failure() -> None:
     assert len(server.requests) == 2
     assert result.profile.target_audience.status is FAILED
     assert "not supported" in result.profile.target_audience.error
+
+
+def test_five_repetitions_give_the_same_profile_as_one_claim() -> None:
+    good = answer()
+    wrong = good["target_audience"][0] | {"segment": "banks"}
+    once = {name: list(claims) for name, claims in good.items()}
+    once["target_audience"].append(wrong)
+    repeated = {name: claims * 5 for name, claims in once.items()}
+
+    [[expected], [result]] = [enrich(FakeOllama(reply)) for reply in (once, repeated)]
+
+    assert result.profile == expected.profile
+    assert result.profile.confidence_score < 0.95
+    assert result.metrics.claims == expected.metrics.claims
 
 
 def test_later_good_answer_makes_up_for_a_failed_request() -> None:

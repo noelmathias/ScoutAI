@@ -268,7 +268,7 @@ async def _extract_found_leaders(
 def _without_repeats(claims: ExtractedClaims, facts: ExtractedFacts) -> ExtractedClaims:
     """Drop what an earlier answer already established.
 
-    Otherwise, repeating a confirmed claim would improve the statistics and the score.
+    A repeated claim adds nothing, and a mistake in it does not make the first one wrong.
     """
     groups = {item.segment.lower() for item in facts.target_audience}
     people = {member.name.lower() for member in facts.leadership}

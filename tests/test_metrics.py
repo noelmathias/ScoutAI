@@ -15,7 +15,7 @@ from app.metrics import (
 from app.prompt import number_sources
 from app.schemas import ExtractedFacts
 from app.urls import brand_pattern
-from app.validator import Rejection, ValidationReport
+from app.validator import CheckedClaim, Rejection, ValidationReport
 
 NO_FACTS = ExtractedFacts(
     company_overview=None, target_audience=[], contact_points=[], leadership=[]
@@ -34,11 +34,18 @@ def usage(tokens: int = 100) -> LlmUsage:
 
 
 def company(succeeded: bool = True, claims: int = 4, verified: int = 3) -> CompanyMetrics:
+    checked = [
+        CheckedClaim(
+            "leadership",
+            f"person {number}",
+            is_supported=number < verified - 1,
+            is_verified=number < verified,
+        )
+        for number in range(claims)
+    ]
     report = ValidationReport(
         NO_FACTS,
-        claims=claims,
-        quotations_verified=verified,
-        claims_supported=max(verified - 1, 0),
+        checked=checked,
         rejections=[Rejection("leadership", "Jack Black, CEO", "not on the page")],
     )
     return CompanyMetrics(

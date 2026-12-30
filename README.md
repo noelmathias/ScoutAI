@@ -526,6 +526,13 @@ score = field_coverage
 always give the same score. It is not a probability: 0.89 does not mean that 89% of the facts
 are right. It is not an F1 score either, because the program cannot know what it has missed.
 
+**A claim that the LLM repeats counts once,** whether it was accepted or rejected, and also if it
+comes back in a second answer. Accepted claims are the same if they end up as one entry of the
+profile, such as "developers" and "developer teams". If one of the repetitions cites the wrong
+page, the claim counts as wrongly cited. Repeating a confirmed claim can therefore never raise
+these two shares. Only a quotation from another page can still raise `source_coverage`, because it is
+further evidence.
+
 The parts are multiplied, so a strong one cannot make up for a weak one. They keep apart
 what can go wrong: information that the website does not have lowers the first line,
 unsupported claims the second, and overlooked information the last. The highest score is

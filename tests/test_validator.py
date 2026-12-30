@@ -959,6 +959,128 @@ def test_overlooked_unsupported_and_unpublished_information_stay_apart() -> None
         assert below_one - {"evidence_coverage"} == {lowered}
 
 
+ADDRESS = {"hello@acme.com": "Write to hello@acme.com for any question."}
+GOOD_CLAIMS = make_claims().model_dump()
+BAD_CLAIMS = {
+    "company_overview": GOOD_CLAIMS["company_overview"][0] | {"sentence": "We sell cars."},
+    "target_audience": segment("a scheduling platform for dental clinics", name="banks"),
+    "contact_points": GOOD_CLAIMS["contact_points"][0] | {"email": "sales@acme.com"},
+    "leadership": leader(name="Jack Black", quote="Jack Black is the CTO"),
+}
+SECTIONS = list(BAD_CLAIMS)
+
+
+def score_with_one_mistake(**sections: Any) -> tuple[float, ConfidenceBasis, ValidationReport]:
+    """Score an answer that also has a wrong claim, so that extra good ones would help."""
+    mistake = segment("a scheduling platform for dental clinics", name="hospitals")
+    audience = sections.pop("target_audience", GOOD_CLAIMS["target_audience"])
+    report = validate(make_claims(target_audience=[*audience, mistake], **sections))
+    return *score(report), report
+
+
+@pytest.mark.parametrize("times", [2, 5])
+@pytest.mark.parametrize("section", SECTIONS)
+def test_repeating_a_confirmed_claim_does_not_change_the_score(section: str, times: int) -> None:
+    first, *others = GOOD_CLAIMS[section]
+
+    once = score_with_one_mistake()
+    repeated = score_with_one_mistake(**{section: [*[first] * times, *others]})
+
+    assert once[1].validation_pass_rate == 0.83
+    assert repeated[:2] == once[:2]
+    assert repeated[2].facts == once[2].facts
+    assert repeated[2].claims == once[2].claims == 6
+
+
+@pytest.mark.parametrize("section", SECTIONS)
+def test_repeating_a_rejected_claim_does_not_change_the_score(section: str) -> None:
+    good, bad = GOOD_CLAIMS[section], BAD_CLAIMS[section]
+
+    once = score_with_one_mistake(**{section: [*good, bad]})
+    repeated = score_with_one_mistake(**{section: [*good, *[bad] * 5]})
+
+    assert repeated[:2] == once[:2]
+    assert repeated[2].rejections == once[2].rejections
+    assert (once[2].claims, once[2].claims_supported) == (7, 5)
+
+
+def test_one_group_under_several_names_counts_once() -> None:
+    page = make_page(
+        f"{ABOUT_TEXT}\n\nMade for developers who ship APIs. Loved by every developer. "
+        "Developer teams use Acme.",
+        emails=ADDRESS,
+    )
+    claims = [
+        segment("Made for developers who ship APIs", name="developers"),
+        segment("Made for developers who ship APIs", name="Developers who ship APIs"),
+        segment("Loved by every developer", name="every developer"),
+        segment("Developer teams use Acme", name="Developer teams"),
+    ]
+
+    reports = [
+        validate(make_claims(target_audience=names), make_company(page))
+        for names in (claims[:1], claims, claims[::-1])
+    ]
+
+    assert [(r.claims, r.claims_supported) for r in reports] == [(5, 5)] * 3
+    assert all(len(r.facts.target_audience) == 1 for r in reports)
+
+
+def test_different_claims_all_count() -> None:
+    page = make_page(
+        f"{ABOUT_TEXT}\n\nMade for software companies and software teams, designers and banks.",
+        emails=ADDRESS,
+    )
+    quote = "Made for software companies and software teams, designers and banks"
+    names = ["software companies", "software teams", "designers", "banks"]
+    claims = make_claims(target_audience=[segment(quote, name=name) for name in names])
+
+    report = validate(claims, make_company(page))
+
+    assert (report.claims, report.claims_supported) == (8, 8)
+    assert len(report.facts.target_audience) == 4
+
+
+def test_repeating_a_claim_does_not_hide_a_wrong_citation() -> None:
+    quote = "a scheduling platform for dental clinics"
+    pages = make_company(ABOUT_PAGE, make_page("Our blog", "https://acme.com/blog"))
+    right, wrong = segment(quote), segment(quote, "S2")
+
+    counts = []
+    for claims in ([wrong], [wrong, right], [right, wrong], [wrong, *[right] * 5]):
+        report = validate(make_claims(target_audience=claims), pages)
+        counts.append((report.claims, report.quotations_verified, report.sources_corrected))
+
+    assert counts == [(5, 4, 1)] * 4
+
+
+def test_claim_that_was_right_once_and_wrong_once_counts_as_two() -> None:
+    right = segment("a scheduling platform for dental clinics")
+    claims = [right, segment("the best software for dental clinics"), right]
+
+    report = validate(make_claims(target_audience=claims))
+
+    assert (report.claims, report.claims_supported) == (6, 5)
+
+
+def test_repeated_sentence_does_not_make_an_overview() -> None:
+    [first, _] = GOOD_CLAIMS["company_overview"]
+
+    report = validate(make_claims(company_overview=[first, first]))
+
+    assert report.facts.company_overview is None
+
+
+def test_claim_repeated_in_a_later_answer_counts_once() -> None:
+    report = validate(make_claims(target_audience=[segment("made up quote here")]))
+
+    merged = report.merge(report)
+
+    assert (merged.claims, merged.claims_supported, merged.quotations_verified) == (5, 4, 4)
+    assert merged.rejections == report.rejections
+    assert score(merged) == score(report)
+
+
 def test_failed_pages_lower_the_score() -> None:
     value, basis = score(validate(make_claims()), loaded=1, failed=3)
 
