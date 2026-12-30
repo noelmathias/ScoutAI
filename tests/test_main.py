@@ -157,80 +157,231 @@ def test_enrich_writes_profiles_and_metrics(
     assert sorted(path.name for path in output.iterdir()) == ["metrics.json", "output.json"]
 
 
-def test_partial_failure_still_writes_every_company(
-    monkeypatch: pytest.MonkeyPatch, output: Path
-) -> None:
-    failed = make_company(url="https://bad.com/", failed_urls=("https://bad.com/",))
-    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE), failed])
-
-    assert main(["--enrich", "acme.com", "bad.com"]) == 1
-
-    profiles = json.loads((output / "output.json").read_text(encoding="utf-8"))
-    statuses = [profile["crawl_metadata"]["processing_status"] for profile in profiles]
-    assert statuses == ["completed", "failed"]
-
-
 # --- Keeping results ---------------------------------------------------------
 
-UNREACHABLE = make_company(url="https://acme.com/", failed_urls=("https://acme.com/",))
+UNREACHABLE = make_company(url="https://bad.com/", failed_urls=("https://bad.com/",))
 
 
 @pytest.fixture
-def earlier(monkeypatch: pytest.MonkeyPatch, output: Path) -> str:
-    """Write a good output, and return it."""
+def earlier(monkeypatch: pytest.MonkeyPatch, output: Path) -> dict[str, bytes]:
+    """Write a good output, and return its files."""
     use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE)])
     assert main(["--enrich", "acme.com"]) == 0
-    return (output / "output.json").read_text(encoding="utf-8")
+    return files(output)
 
 
-def names(output: Path) -> list[str]:
-    return sorted(path.name for path in output.iterdir())
+def files(output: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in output.iterdir()}
 
 
-def test_run_without_any_result_keeps_the_earlier_output(
-    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str, caplog: pytest.LogCaptureFixture
+def statuses(output: Path, name: str) -> list[str]:
+    return [profile["crawl_metadata"]["processing_status"] for profile in read(output, name)]
+
+
+@pytest.mark.parametrize(
+    ("documents", "expected"),
+    [
+        ([UNREACHABLE], ["failed"]),
+        ([UNREACHABLE, make_company(ABOUT_PAGE)], ["failed", "completed"]),
+    ],
+)
+def test_failed_company_never_replaces_the_earlier_output(
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+    earlier: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    documents: list[CompanyDocument],
+    expected: list[str],
 ) -> None:
-    metrics = (output / "metrics.json").read_text(encoding="utf-8")
-    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+    use_fakes(monkeypatch, answer(leadership=[]), documents)
 
-    assert main(["--enrich", "acme.com"]) == 1
+    assert main(["--enrich", "bad.com", "acme.com"]) == 1
 
-    assert (output / "output.json").read_text(encoding="utf-8") == earlier
-    assert (output / "metrics.json").read_text(encoding="utf-8") == metrics
-    [failed] = json.loads((output / "failed.json").read_text(encoding="utf-8"))
-    assert failed["crawl_metadata"]["processing_status"] == "failed"
-    assert "stays as it was" in caplog.text
-    assert names(output) == ["failed.json", "failed_metrics.json", "metrics.json", "output.json"]
+    written = files(output)
+    assert {name: written.pop(name) for name in earlier} == earlier
+    assert set(written) == {"partial.json", "partial_metrics.json"}
+    assert statuses(output, "partial.json") == expected  # In the order of the command.
+    assert len(read(output, "partial_metrics.json")["companies"]) == len(documents)
+    assert "was not written or changed" in caplog.text
+    assert "partial.json" in capsys.readouterr().out
 
 
-def test_replaced_output_is_kept_once(
-    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str
+def test_first_run_with_a_failure_writes_no_output(
+    monkeypatch: pytest.MonkeyPatch, output: Path
 ) -> None:
-    use_fakes(monkeypatch, answer(leadership=[]), [make_company(ABOUT_PAGE), UNREACHABLE])
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE), UNREACHABLE])
 
     assert main(["--enrich", "acme.com", "bad.com"]) == 1
 
-    assert (output / "previous_output.json").read_text(encoding="utf-8") == earlier
-    assert len(json.loads((output / "output.json").read_text(encoding="utf-8"))) == 2
+    assert set(files(output)) == {"partial.json", "partial_metrics.json"}
 
 
-@pytest.mark.parametrize("content", ["", "[]", '[{"website_url": "https://acme.com/"}]'])
-def test_useless_output_is_replaced_by_a_failure(
-    monkeypatch: pytest.MonkeyPatch, output: Path, content: str
+def test_section_that_failed_makes_a_run_incomplete(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes]
 ) -> None:
-    output.mkdir()
-    (output / "output.json").write_text(content, encoding="utf-8")
-    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+    invented = [{"source_id": "S1", "quote": "Made up words", "sentence": "Made up words."}] * 2
+    use_fakes(monkeypatch, answer(company_overview=invented), [make_company(ABOUT_PAGE)])
 
     assert main(["--enrich", "acme.com"]) == 1
 
-    assert names(output) == ["metrics.json", "output.json"]
-    assert len(read(output, "output.json")) == 1
+    assert files(output)["output.json"] == earlier["output.json"]
+    assert statuses(output, "partial.json") == ["partial"]
+
+
+def test_page_that_did_not_load_does_not_make_a_run_incomplete(
+    monkeypatch: pytest.MonkeyPatch, output: Path
+) -> None:
+    document = make_company(ABOUT_PAGE, failed_urls=("https://acme.com/slow",))
+    use_fakes(monkeypatch, answer(), [document])
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    assert statuses(output, "output.json") == ["partial"]
+
+
+def test_complete_run_replaces_the_output_and_keeps_the_earlier_one(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes]
+) -> None:
+    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+    assert main(["--enrich", "bad.com"]) == 1
+    use_fakes(monkeypatch, answer(leadership=[]), [make_company(ABOUT_PAGE)])
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    written = files(output)
+    assert set(written) == {"output.json", "metrics.json", "previous_output.json"}
+    assert written["previous_output.json"] == earlier["output.json"]
+    [profile] = read(output, "output.json")
+    assert profile["leadership"]["status"] == "not_found"
+
+
+@pytest.mark.parametrize(
+    ("content", "is_kept"),
+    [
+        ('[{"website_url": "https://acme.com/", "new_field": 1}]', True),  # Another version's.
+        ("not JSON", True),
+        ("[]", False),
+        ("only failed", False),
+    ],
+)
+def test_earlier_output_is_only_dropped_if_it_has_nothing(
+    monkeypatch: pytest.MonkeyPatch, output: Path, content: str, is_kept: bool
+) -> None:
+    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+    assert main(["--enrich", "bad.com"]) == 1
+    if content == "only failed":
+        content = (output / "partial.json").read_text(encoding="utf-8")
+    (output / "output.json").write_text(content, encoding="utf-8")
+    use_fakes(monkeypatch, answer(), [make_company(ABOUT_PAGE)])
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    written = files(output)
+    assert statuses(output, "output.json") == ["completed"]
+    assert ("previous_output.json" in written) is is_kept
+    assert not is_kept or written["previous_output.json"].decode() == content
+
+
+def test_damaged_output_does_not_replace_a_complete_one_kept_before(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes]
+) -> None:
+    assert main(["--enrich", "acme.com"]) == 0
+    (output / "output.json").write_text("damaged", encoding="utf-8")
+
+    assert main(["--enrich", "acme.com"]) == 0
+
+    assert files(output)["previous_output.json"] == earlier["output.json"]
+
+
+@pytest.mark.parametrize("has_previous", [False, True])
+@pytest.mark.parametrize("locked", ["previous_output.json", "output.json", "metrics.json"])
+def test_no_file_changes_if_one_cannot_be_replaced(
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+    earlier: dict[str, bytes],
+    caplog: pytest.LogCaptureFixture,
+    locked: str,
+    has_previous: bool,
+) -> None:
+    if has_previous:
+        use_fakes(monkeypatch, answer(leadership=[]), [make_company(ABOUT_PAGE)])
+        assert main(["--enrich", "acme.com"]) == 0
+    before = files(output)
+    replace = Path.replace
+
+    def fail_if_locked(self: Path, target: Path) -> Path:
+        if target.name == locked:
+            raise PermissionError("open in another program")
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail_if_locked)
+    use_fakes(monkeypatch, answer(target_audience=[]), [make_company(ABOUT_PAGE)])
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    written = files(output)
+    assert written.pop("partial.json")
+    assert written == before
+    assert "The profiles of 1 finished companies are in" in caplog.text
+
+
+@pytest.mark.parametrize("broken", ["fsync", "replace"])
+def test_files_are_written_completely_or_not_at_all(
+    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: dict[str, bytes], broken: str
+) -> None:
+    """The disk is full, or a file is locked, once the finished company has been saved."""
+    use_fakes(monkeypatch, answer(leadership=[]), [make_company(ABOUT_PAGE)])
+    calls = 0
+    owner = main_module.os if broken == "fsync" else Path
+    works = getattr(owner, broken)
+
+    def fails_later(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls > 1:  # After partial.json.
+            raise OSError("no")
+        return works(*args)
+
+    monkeypatch.setattr(owner, broken, fails_later)
+
+    assert main(["--enrich", "acme.com"]) == 1
+
+    written = files(output)
+    assert {name: written[name] for name in earlier} == earlier
+    assert set(written) - set(earlier) == {"partial.json"}
+
+
+@pytest.mark.parametrize("has_earlier", [False, True])
+def test_partial_file_of_an_earlier_run_is_not_taken_for_this_one(
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+    caplog: pytest.LogCaptureFixture,
+    has_earlier: bool,
+) -> None:
+    use_fakes(monkeypatch, answer(), [UNREACHABLE])
+    if has_earlier:
+        assert main(["--enrich", "bad.com"]) == 1
+
+    async def stop(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(main_module, "crawl_and_process", stop)
+
+    assert main(["--enrich", "acme.com"]) == 130
+
+    assert "Nothing of this run was saved" in caplog.text
+    assert ("is from an earlier run" in caplog.text) is has_earlier
+    assert (output / "partial.json").exists() is has_earlier
 
 
 def test_interrupted_run_keeps_what_was_finished(
-    monkeypatch: pytest.MonkeyPatch, output: Path, earlier: str, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+    earlier: dict[str, bytes],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    (output / "partial_metrics.json").write_text("{}", encoding="utf-8")  # Of an earlier run.
     documents = [make_company(ABOUT_PAGE), make_company(ABOUT_PAGE, url="https://acme.org/")]
     use_fakes(monkeypatch, answer(), documents)
     enrich = enricher_module.enrich_company
@@ -247,7 +398,9 @@ def test_interrupted_run_keeps_what_was_finished(
 
     [finished] = [CompanyProfile.model_validate(item) for item in read(output, "partial.json")]
     assert str(finished.website_url) == "https://acme.com/"
-    assert (output / "output.json").read_text(encoding="utf-8") == earlier
+    written = files(output)
+    assert set(written) == {*earlier, "partial.json"}
+    assert {name: written[name] for name in earlier} == earlier
     assert "1 companies were finished" in caplog.text
 
 
@@ -304,7 +457,7 @@ def test_company_whose_preparation_fails_is_written_as_failed(
 ) -> None:
     assert main(["--enrich", "acme.com", "bad.com", "acme.org"]) == 1
 
-    text = (output / "output.json").read_text(encoding="utf-8")
+    text = (output / "partial.json").read_text(encoding="utf-8")
     first, bad, last = [CompanyProfile.model_validate(item) for item in json.loads(text)]
     for profile in (first, last):
         assert profile.crawl_metadata.processing_status == "completed"

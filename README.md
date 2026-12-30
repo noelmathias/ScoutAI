@@ -95,7 +95,7 @@ python -m app.main --enrich postman.com supabase.com vapi.ai
 
 This writes two files and prints one line per company:
 
-- `output/output.json`: the company profiles, described under
+- `output/output.json`: the company profiles, if none of the companies failed, described under
   [Output format](#output-format)
 - `output/metrics.json`: tokens, timings and every rejected claim with the reason.
   Ollama reuses a prompt that it has read shortly before, so `prompt_seconds` is close to
@@ -107,10 +107,19 @@ replaces the sample output; `git restore output/output.json` brings it back.
 **Results are not lost easily:**
 
 - Every finished company is saved to `output/partial.json` at once. The file stays if the run
-  is interrupted or the final file cannot be written, and is removed otherwise.
+  is interrupted, a company fails or the final file cannot be written, and is removed otherwise.
+  If a run stops before its first company is finished, the file of an earlier run stays, and
+  the log says so.
+- `output/output.json` is only replaced if every company of the run succeeded. If one failed,
+  all results are in `output/partial.json` and `output/partial_metrics.json`, and an earlier
+  `output.json` stays as it was. A company has failed if the LLM gave no usable answer, or if
+  one of the four sections could not be worked on. A few pages that did not load, or a section
+  that was searched without finding anything, are no failure.
 - The output that a run replaces is kept as `output/previous_output.json`, but only the last one.
-- If not a single company could be processed, for example without internet access, an earlier
-  `output.json` stays as it was. The failure is described in `output/failed.json`.
+  A damaged `output.json` never replaces a complete one that was kept before.
+- Files are written next to the old ones first, and only then take their places. A crash or a
+  full disk therefore leaves the old file, and never half of a new one. If one of the files is
+  open in another program, all of them keep their old content.
 
 The steps before the LLM can be run on their own. The first command prints a JSON
 summary of the crawl, the second the cleaned text that is prepared for the LLM:
@@ -125,7 +134,7 @@ Without domains, the command only checks the configuration.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success; some pages may still have failed |
-| 1 | A company could not be processed, or the browser or the LLM is not available |
+| 1 | A company or one of its sections could not be processed, or the browser or the LLM is not available |
 | 2 | Invalid domain or configuration |
 | 130 | A run with `--enrich` was interrupted, for example with Ctrl+C. The companies finished by then are in `output/partial.json` |
 
@@ -445,6 +454,13 @@ rules, not by the LLM, and only if the deciding words are in the quotation:
 
 Without a `kind`, the name settles nothing, as with "individuals" or "early teams".
 
+**The same segment is listed once,** with up to three quotations from all places that name it.
+"Developer teams" are developers, and "global enterprises" are enterprises. Segments stay
+apart if their names differ in anything that could matter, such as "growing startups" and
+"startups", or "software companies" and "software teams". Listing a group twice is a smaller
+mistake than losing one. Names are otherwise left as the page has them. Only an article is
+dropped, and a single member becomes the group: "a new startup" is listed as "New startups".
+
 Company websites mention many people with impressive titles who work elsewhere, such as
 customers and investors. A leader is therefore only accepted with one of these:
 
@@ -502,12 +518,28 @@ score = field_coverage
 | `crawl_coverage` | Share of visited pages that loaded |
 | `candidate_coverage` | Share of the people and user groups recognised by the program that are in the profile, averaged over both. Left out, and without effect, if none were recognised |
 
+**It is a rule of thumb for how well the evidence supports a profile.** The same measurements
+always give the same score. It is not a probability: 0.89 does not mean that 89% of the facts
+are right. It is not an F1 score either, because the program cannot know what it has missed.
+
 The parts are multiplied, so a strong one cannot make up for a weak one. They keep apart
 what can go wrong: information that the website does not have lowers the first line,
 unsupported claims the second, and overlooked information the last. The highest score is
 0.95, because automatic checks cannot prove that every nuance is right. The
 score says how well a profile is supported by the website, not whether the website is
 right. The weights are a judgement; they were not fitted to data.
+
+Keep these limits in mind:
+
+- **It has not been calibrated.** In the [evaluation](#evaluation), it is higher than F1 for all
+  three companies, by 0.02 to 0.15. Three companies are too few to correct it.
+- **It only notices what the program recognises.** `candidate_coverage` covers people and user
+  groups. Overlooked email addresses, products or unusual job titles do not lower the score.
+- **One leader can count as much as six.** The section is found, and nothing shows that others
+  are missing unless a page names them in a way that the program knows.
+- **Where a LinkedIn profile comes from has no influence.** Unverified profiles are marked in the
+  output, but do not lower the score.
+- **The age of a page is not checked,** so an outdated statement counts like a new one.
 
 ### Cost
 
@@ -522,7 +554,9 @@ calculated.
 reviewed without running a model. The command under [Run](#run) wrote it on 30 December
 2026 with the default settings, `qwen3.5:4b` and a SerpApi key, so it includes the results of
 [Google searches](#google-search-optional). Without a key, fewer leaders are found. It was not
-edited by hand.
+edited by hand. Since then, ScoutAI has learned to list the same segment only once. A new run would
+therefore call Supabase's "New startup" "New startups", and list Vapi's "Global enterprises"
+under "Enterprises".
 
 What to look at for each company:
 
@@ -612,7 +646,8 @@ vapi.ai        0.87      84.0%   67.7%  75.0%       +0.12
     and ScoutAI cannot open LinkedIn to check them.
   - the names and titles of Kevin Brolly (Supabase) and Alex Tandy (Vapi). The companies' own
     pages name both, but the benchmark does not.
-  - one repetition: Vapi has both "Enterprises" and "Global enterprises".
+  - one repetition: Vapi has both "Enterprises" and "Global enterprises". The current version
+    lists them as one, but the sample and its scores are from before that change.
 - **What it leaves out is still the weak side.** 29 of the 100 facts are missing. Of these, 13
   were overlooked on pages that it visited, 10 are named on another visited page, for example in
   its menu, and 6 are only on pages that it did not visit. Supabase has only 3 of 13 audience
@@ -986,7 +1021,7 @@ makes sure that it stays this way.
 | `app/validator.py` | Checking claims against the pages, confidence score |
 | `app/leadership.py` | Deciding who works for the company |
 | `app/contacts.py` | Deciding whose an email address is |
-| `app/segments.py` | Telling industries, types of company and roles apart |
+| `app/segments.py` | Telling industries, types of company and roles apart, and finding repeated segments |
 | `app/pagetext.py` | Making page text safe for the LLM, and comparing quotations with it |
 | `app/enricher.py` | The extraction pipeline for all companies |
 | `app/metrics.py` | Tokens, timings and claim statistics |

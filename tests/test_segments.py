@@ -3,7 +3,7 @@
 import pytest
 
 from app.schemas import SegmentKind
-from app.segments import classify_segment
+from app.segments import classify_segment, group_key, only_describes, tidy_name
 
 INDUSTRY, COMPANY_TYPE, ROLE = SegmentKind
 
@@ -85,3 +85,110 @@ def test_deciding_words_must_be_in_a_quotation() -> None:
     assert classify_segment("Healthcare companies", ["Made for healthcare."]) is INDUSTRY
     assert classify_segment("Developers", ["Loved by teams.", "For every developer."]) is ROLE
     assert classify_segment("Developers", []) is None
+
+
+# --- The same group ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Startups", "Start-ups"),
+        ("New startups", "Startups"),
+        ("Enterprises", "Global enterprises"),
+        ("Enterprises", "Enterprise customers"),
+        ("Developers", "Developer teams"),
+        ("Marketers", "Marketing teams"),
+        ("Engineers", "Engineering teams"),
+        ("Data analysts", "Data analytics teams"),
+        ("Dental clinics", "Dental clinic teams"),
+        ("Health companies", "Healthcare companies"),
+        ("Banks", "Banking"),
+        ("Manufacturers", "Manufacturing"),
+        ("Small businesses", "Small business customers"),
+        ("Accountants", "Accounting teams"),
+        ("Leading startups", "Startups"),
+        ("Security and governance teams", "Governance and security teams"),
+    ],
+)
+def test_names_of_the_same_group_have_one_key(first: str, second: str) -> None:
+    assert group_key(first) == group_key(second)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Consumers", "Consultants"),
+        ("Governments", "Governance teams"),
+        ("Marketers", "Marketplaces"),
+        ("Producers", "Product teams"),
+        ("Software companies", "Software teams"),
+        ("Financial companies", "Finance teams"),
+        ("Data providers", "Data teams"),
+        ("Marketing teams", "Marketing agencies"),
+        ("Startups", "Early-stage startups"),
+        ("Startups", "Fast-growing startups"),
+        ("Companies", "Growing companies"),
+        ("C developers", "C++ developers"),
+        ("C++ developers", "C# developers"),
+        ("Banks", "Bank customers"),
+        ("Agencies", "Agency clients"),
+        ("Accountants", "Account teams"),
+        ("Contractors", "Contract teams"),
+        ("Customers", "Custom teams"),
+        ("Developers", "Developer companies"),
+        ("Healthcare", "Healthcare providers"),
+        ("Public companies", "Public organizations"),
+        ("Startups", "Startup engineering teams"),
+        ("Small businesses", "Large businesses"),
+        ("Global companies", "Large companies"),
+        ("Developers", "AI developers"),
+        ("Builders", "Scaling teams"),
+    ],
+)
+def test_different_groups_have_different_keys(first: str, second: str) -> None:
+    assert group_key(first) != group_key(second)
+
+
+@pytest.mark.parametrize(
+    ("segment", "group", "expected"),
+    [
+        ("Developers who build APIs", "Developers", True),
+        ("Developers building APIs", "Developers", True),
+        ("Teams with many projects", "Teams", True),
+        ("Developers in banks", "Developers", False),  # Of a certain industry.
+        ("Developers at large enterprises", "Developers", False),
+        ("Teams without developers", "Teams", False),
+        ("Companies with 500 employees", "Companies", False),
+        ("Healthcare developers", "Healthcare", False),
+        ("Healthcare marketing teams", "Healthcare", False),
+        ("Developers", "Developers", False),
+    ],
+)
+def test_description_is_told_from_another_group(
+    segment: str, group: str, expected: bool
+) -> None:
+    assert only_describes(segment, group) is expected
+
+
+@pytest.mark.parametrize(
+    ("segment", "expected"),
+    [
+        ("a new startup", "New startups"),
+        ("every developer", "Developers"),
+        ("an agency", "Agencies"),
+        ("small business", "Small businesses"),
+        ("SMB", "SMBs"),
+        ("start-up", "Start-ups"),
+        ("Developers", "Developers"),
+        ("healthcare", "Healthcare"),
+        ("A/B testers", "A/B testers"),
+        ("developer experience", "Developer experience"),
+        ("Developers at a startup", "Developers at a startup"),
+        ("Teams building for an enterprise", "Teams building for an enterprise"),
+        ("Startup and enterprise", "Startup and enterprise"),
+        ("", ""),
+    ],
+)
+def test_only_article_and_number_of_a_name_are_changed(segment: str, expected: str) -> None:
+    assert tidy_name(segment) == expected

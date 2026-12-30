@@ -315,8 +315,10 @@ def test_omitted_user_group_is_asked_for_and_gets_evidence_from_several_pages() 
     assert result.profile.confidence_basis.candidate_coverage == 1.0
 
 
-def test_group_that_stays_omitted_is_not_added_by_the_program() -> None:
-    server = FakeOllama(BASICS, BASICS | {"company_overview": []})
+@pytest.mark.parametrize("name", ["clinics", "a clinic"])
+def test_group_that_stays_omitted_is_not_added_by_the_program(name: str) -> None:
+    repeated = [CLINICS | {"segment": name}]
+    server = FakeOllama(BASICS, BASICS | {"company_overview": [], "target_audience": repeated})
 
     [result] = enrich(server, make_company(HOME, DOCS, PRODUCT))
 

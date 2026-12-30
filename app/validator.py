@@ -51,7 +51,7 @@ from app.schemas import (
     SentenceClaim,
     TeamMember,
 )
-from app.segments import classify_segment
+from app.segments import classify_segment, group_key, only_describes, tidy_name
 from app.urls import brand_pattern, site_domain
 
 MIN_QUOTE_WORDS = 3
@@ -299,13 +299,14 @@ class _Validator:
             reason = "the quotation is about a single customer"
         if reason:
             page, quote = self._find_audience(segment, page, reason)
+        name = tidy_name(segment)
         evidence = [
             Evidence(source_url=page.url, quote=quote),
-            *self._statements_elsewhere(segment, page),
+            *self._statements_elsewhere(name, page),
         ][:MAX_SEGMENT_EVIDENCE]
         return AudienceSegment(
-            segment=segment[0].upper() + segment[1:],
-            kind=classify_segment(segment, [item.quote for item in evidence]),
+            segment=name,
+            kind=classify_segment(name, [item.quote for item in evidence]),
             evidence=evidence,
         )
 
@@ -518,17 +519,41 @@ def _key_stems(text: str) -> set[str]:
 
 
 def _distinct_groups(segments: Iterable[AudienceSegment]) -> list[AudienceSegment]:
-    """Drop segments that name the same group, or only describe one in more words.
+    """Make one segment of those that name the same group, with the evidence of all.
 
-    "Developers who build APIs" adds nothing to "Developers".
+    The shortest name is kept. "Developers who build APIs" adds nothing to "Developers", so
+    it is dropped as well.
     """
-    distinct = _distinct(segments, lambda item: frozenset(_key_stems(item.segment)))
-    names = [item.segment.lower() for item in distinct]
-    return [
-        item
-        for item, name in zip(distinct, names, strict=True)
-        if not any(name.startswith(f"{other} ") for other in names)
-    ]
+    same: dict[Hashable, list[AudienceSegment]] = {}
+    for item in segments:
+        same.setdefault(group_key(item.segment), []).append(item)
+    distinct = [_as_one(min(items, key=_words_in_name), items) for items in same.values()]
+    result = []
+    for item in distinct:
+        if any(only_describes(item.segment, other.segment) for other in distinct):
+            continue
+        described = [other for other in distinct if only_describes(other.segment, item.segment)]
+        result.append(_as_one(item, described))
+    return result
+
+
+def _words_in_name(item: AudienceSegment) -> int:
+    return len(item.segment.split())
+
+
+def _as_one(kept: AudienceSegment, others: Iterable[AudienceSegment]) -> AudienceSegment:
+    """Add the evidence of the others, where it names the group that is kept.
+
+    A shorter quotation of the same sentence is left out.
+    """
+    evidence = list(kept.evidence)
+    for new in (item for other in others for item in other.evidence):
+        is_known = any(
+            new.source_url == old.source_url and new.quote in old.quote for old in evidence
+        )
+        if not is_known and _support(_key_stems(kept.segment), new.quote) >= MIN_SEGMENT_SUPPORT:
+            evidence.append(new)
+    return kept.model_copy(update={"evidence": evidence[:MAX_SEGMENT_EVIDENCE]})
 
 
 def _distinct_people(members: Iterable[TeamMember]) -> list[TeamMember]:

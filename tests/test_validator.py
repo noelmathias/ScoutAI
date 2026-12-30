@@ -475,6 +475,61 @@ def test_segments_for_the_same_group_are_merged() -> None:
     assert [s.segment for s in report.facts.target_audience] == ["Dental clinics", "Clinics"]
 
 
+def test_merged_segments_keep_the_evidence_of_each_page() -> None:
+    texts = ["Acme is built for global enterprises.", "Acme is trusted by enterprises."]
+    pages = [make_page(text, f"https://acme.com/{n}") for n, text in enumerate(texts)]
+    claims = [
+        segment(texts[0], "S1", "global enterprises"),
+        segment(texts[1], "S2", "enterprises"),
+    ]
+
+    report = validate(make_claims(target_audience=claims), make_company(*pages))
+
+    [found] = report.facts.target_audience
+    assert (found.segment, found.kind) == ("Enterprises", "company_type")
+    assert [(e.source_url.path, e.quote) for e in found.evidence] == [
+        ("/1", texts[1]),
+        ("/0", texts[0]),
+    ]
+
+
+def test_merged_segment_does_not_quote_a_sentence_twice() -> None:
+    text = "From small businesses to global enterprises, everyone uses Acme."
+    claims = [
+        segment(text, name="enterprises"),
+        segment("From small businesses to global enterprises", name="global enterprises"),
+    ]
+
+    report = validate(make_claims(target_audience=claims), make_company(make_page(text)))
+
+    [found] = report.facts.target_audience
+    assert [evidence.quote for evidence in found.evidence] == [text]
+
+
+def test_different_segments_with_similar_words_are_all_kept() -> None:
+    names = ["consumers", "consultants", "software companies", "software teams"]
+    page = make_page(f"Acme is made for {', '.join(names)}.")
+    quote = f"Acme is made for {', '.join(names)}"
+
+    report = validate(
+        make_claims(target_audience=[segment(quote, name=name) for name in names]),
+        make_company(page),
+    )
+
+    assert [s.segment.lower() for s in report.facts.target_audience] == names
+
+
+def test_name_of_a_segment_is_tidied_but_not_invented() -> None:
+    quote = "From a new startup to large companies"
+    page = make_page(f"{quote}, everyone can use Acme.")
+    claims = [segment(quote, name=name) for name in ("a new startup", "new enterprise")]
+
+    report = validate(make_claims(target_audience=claims), make_company(page))
+
+    [found] = report.facts.target_audience
+    assert (found.segment, found.evidence[0].quote) == ("New startups", quote)
+
+
 # --- Contacts ----------------------------------------------------------------
 
 

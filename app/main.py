@@ -1,19 +1,20 @@
 """Command-line entry point.
 
 With ``--enrich`` and domains, runs the whole pipeline and writes the company
-profiles to ``output/output.json``. Without it, only crawls the domains and prints
-a JSON summary, or with ``--content`` the pages' cleaned text. Without domains, only
-checks the configuration. Logs go to stderr.
+profiles to ``output/output.json``, or to ``output/partial.json`` if one failed. Without
+it, only crawls the domains and prints a JSON summary, or with ``--content`` the pages'
+cleaned text. Without domains, only checks the configuration. Logs go to stderr.
 """
 
 import argparse
 import asyncio
 import json
 import logging
-import shutil
+import os
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -26,15 +27,20 @@ from app.crawler import crawl_and_process, crawl_domains, failed_document
 from app.enricher import CompanyResult, enrich_companies
 from app.llm import LlmError, OllamaClient
 from app.metrics import RunMetrics, summarise_run
-from app.schemas import CompanyProfile, CrawlResult, ProcessingStatus
+from app.schemas import CompanyProfile, CrawlResult, ProcessingStatus, SectionStatus
 from app.urls import homepage_url
 from app.utils import configure_logging, log_fields
 
 logger = logging.getLogger(__name__)
 
 OUTPUT_DIR = PROJECT_ROOT / "output"
-PARTIAL = "partial.json"  # The companies finished so far. Removed once all are written.
+OUTPUT, METRICS = "output.json", "metrics.json"  # Of the last run in which nothing failed.
+# Of a run that is not finished, or in which a company failed.
+PARTIAL, PARTIAL_METRICS = "partial.json", "partial_metrics.json"
+PREVIOUS = "previous_output.json"
 PROFILES = TypeAdapter(list[CompanyProfile])
+
+_Content = BaseModel | Sequence[BaseModel] | bytes
 
 
 def main(argv: Sequence[str] = ()) -> int:
@@ -120,6 +126,7 @@ def _enrich(homepages: list[str], settings: Settings) -> int:
     """Run the whole pipeline, write its results and return the exit code.
 
     Every finished company is saved at once, so that little is lost if the run is stopped.
+    ``output.json`` is only replaced at the end, and only if no company has failed.
 
     Raises:
         LlmError: If the LLM is not ready. This is found out before crawling.
@@ -127,11 +134,15 @@ def _enrich(homepages: list[str], settings: Settings) -> int:
     """
 
     finished: list[CompanyResult] = []
+    saved = 0
 
     def save(result: CompanyResult) -> None:
+        nonlocal saved
         finished.append(result)
         try:
-            _write_json(OUTPUT_DIR / PARTIAL, [item.profile for item in finished])
+            _write_files({OUTPUT_DIR / PARTIAL: [item.profile for item in finished]})
+            saved = len(finished)
+            (OUTPUT_DIR / PARTIAL_METRICS).unlink(missing_ok=True)  # Of an earlier run.
         except OSError as exc:  # The final files are what counts.
             logger.warning(log_fields("partial_not_saved", error=type(exc).__name__))
 
@@ -147,68 +158,163 @@ def _enrich(homepages: list[str], settings: Settings) -> int:
     try:
         results = asyncio.run(run())
     except KeyboardInterrupt:
-        saved = f"in {OUTPUT_DIR / PARTIAL}" if finished else "so nothing was written"
-        logger.error("Interrupted. %d companies were finished, %s", len(finished), saved)
+        logger.error("Interrupted. %d companies were finished", len(finished))
+        _log_what_is_saved(saved)
         return 130
     metrics = summarise_run(
         [result.metrics for result in results],
         settings.llm_model,
         wall_seconds=time.perf_counter() - started,
     )
+    is_complete = all(map(_is_complete, results))
     try:
-        written = _write_results([result.profile for result in results], metrics)
+        written = _write_results([result.profile for result in results], metrics, is_complete)
     except OSError as exc:  # For example because another program has the file open.
         logger.error("The results could not be written (%s)", type(exc).__name__)
-        logger.error("The profiles are in %s", OUTPUT_DIR / PARTIAL)
+        _log_what_is_saved(saved)
         return 1
     _print_overview(results, metrics, written)
-    return 0 if all(result.metrics.extraction_succeeded for result in results) else 1
+    return 0 if is_complete else 1
 
 
-def _write_results(profiles: list[CompanyProfile], metrics: RunMetrics) -> Path:
+def _log_what_is_saved(saved: int) -> None:
+    """Say whether ``partial.json`` is of this run. One of an earlier run is not deleted."""
+    path = OUTPUT_DIR / PARTIAL
+    if saved:
+        logger.error("The profiles of %d finished companies are in %s", saved, path)
+    elif path.exists():
+        logger.error("Nothing of this run was saved. %s is from an earlier run", path)
+    else:
+        logger.error("Nothing of this run was saved")
+
+
+def _is_complete(result: CompanyResult) -> bool:
+    """Tell whether a company was processed without a failure."""
+    return result.metrics.extraction_succeeded and _has_every_section(result.profile)
+
+
+def _has_every_section(profile: CompanyProfile) -> bool:
+    """Tell whether every section could be worked on, even if some pages did not load."""
+    sections = (
+        profile.company_overview,
+        profile.target_audience,
+        profile.contact_points,
+        profile.leadership,
+    )
+    return all(section.status is not SectionStatus.FAILED for section in sections)
+
+
+def _write_results(
+    profiles: list[CompanyProfile], metrics: RunMetrics, is_complete: bool
+) -> Path:
     """Write both files, and return the path of the profiles.
 
-    If no company could be processed, for example without internet access, an earlier output
-    that is of use stays. Otherwise it is kept as ``previous_output.json``.
+    An incomplete run gets files of its own, so that it never replaces an earlier output.
     """
-    path, metrics_path = OUTPUT_DIR / "output.json", OUTPUT_DIR / "metrics.json"
-    if _is_useful(path):
-        if all(_has_failed(profile) for profile in profiles):
-            logger.error("No company could be processed, so %s stays as it was", path)
-            path, metrics_path = OUTPUT_DIR / "failed.json", OUTPUT_DIR / "failed_metrics.json"
-        else:
-            shutil.copyfile(path, OUTPUT_DIR / "previous_output.json")
-    _write_json(path, profiles)
-    _write_json(metrics_path, metrics)
-    (OUTPUT_DIR / PARTIAL).unlink(missing_ok=True)
+    path, metrics_path = OUTPUT_DIR / OUTPUT, OUTPUT_DIR / METRICS
+    partial_path, partial_metrics_path = OUTPUT_DIR / PARTIAL, OUTPUT_DIR / PARTIAL_METRICS
+    if not is_complete:
+        _write_files({partial_path: profiles, partial_metrics_path: metrics})
+        logger.error("A company failed, so %s was not written or changed", path)
+        return partial_path
+    files: dict[Path, _Content] = {path: profiles, metrics_path: metrics}
+    previous = OUTPUT_DIR / PREVIOUS
+    if _is_complete_output(path) or (
+        _is_worth_keeping(path) and not _is_complete_output(previous)
+    ):
+        files = {previous: path.read_bytes(), **files}
+    _write_files(files)
+    for unneeded in (partial_path, partial_metrics_path):
+        try:
+            unneeded.unlink(missing_ok=True)
+        except OSError:  # The results are written, which is what counts.
+            logger.warning("%s is out of date, but could not be removed", unneeded)
     return path
 
 
-def _is_useful(path: Path) -> bool:
-    """Tell whether a file has the profile of at least one company that did not fail."""
+def _is_complete_output(path: Path) -> bool:
     try:
         profiles = PROFILES.validate_json(path.read_bytes())
-    except (OSError, ValidationError):
+    except (FileNotFoundError, ValidationError):
         return False
-    return not all(_has_failed(profile) for profile in profiles)
+    return bool(profiles) and all(map(_has_every_section, profiles))
 
 
-def _has_failed(profile: CompanyProfile) -> bool:
-    return profile.crawl_metadata.processing_status is ProcessingStatus.FAILED
+def _is_worth_keeping(path: Path) -> bool:
+    """Tell whether an earlier output has anything else than failed companies.
+
+    A file that cannot be understood may come from another version, so it counts too. It
+    never replaces a complete output that was kept before.
+    """
+    if not path.is_file():
+        return False
+    try:
+        profiles = PROFILES.validate_json(path.read_bytes())
+    except ValidationError:
+        return True
+    failed = ProcessingStatus.FAILED
+    return any(profile.crawl_metadata.processing_status is not failed for profile in profiles)
 
 
-def _write_json(path: Path, content: BaseModel | Sequence[BaseModel]) -> None:
-    """Write a file completely or not at all, so that a crash leaves the old one."""
+def _write_files(files: Mapping[Path, _Content]) -> None:
+    """Write files that belong together: all of them, or none.
+
+    None is replaced before all are safely on the disk. If one cannot be replaced, for example
+    because another program has it open, the others get their old content back.
+    """
+    prepared: list[tuple[Path, Path]] = []
+    old: dict[Path, bytes | None] = {}
+    try:
+        for path, content in files.items():
+            prepared.append((_prepare(path, _to_bytes(content)), path))
+        for unfinished, path in prepared:
+            before = path.read_bytes() if path.exists() else None
+            unfinished.replace(path)
+            old[path] = before
+    except BaseException:  # Also if the user stops the program here.
+        for path, before in old.items():
+            _restore(path, before)
+        raise
+    finally:
+        for unfinished, _ in prepared:
+            with suppress(OSError):
+                unfinished.unlink(missing_ok=True)
+
+
+def _to_bytes(content: _Content) -> bytes:
+    if isinstance(content, bytes):
+        return content
     if isinstance(content, BaseModel):
         data = content.model_dump(mode="json")
     else:
         data = [item.model_dump(mode="json") for item in content]
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _restore(path: Path, data: bytes | None) -> None:
+    try:
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            _prepare(path, data).replace(path)
+    except OSError as exc:
+        logger.error("%s could not be restored (%s)", path, type(exc).__name__)
+
+
+def _prepare(path: Path, data: bytes) -> Path:
+    """Write what a file will contain next to it, and return where."""
     path.parent.mkdir(parents=True, exist_ok=True)
     unfinished = path.with_suffix(".tmp")
-    unfinished.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
-    )
-    unfinished.replace(path)
+    try:
+        with unfinished.open("wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())  # Otherwise a power cut could leave an empty file.
+    except OSError:
+        with suppress(OSError):
+            unfinished.unlink(missing_ok=True)
+        raise
+    return unfinished
 
 
 def _print_overview(

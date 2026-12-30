@@ -45,6 +45,7 @@ from app.schemas import (
     Section,
     SectionStatus,
 )
+from app.segments import tidy_name
 from app.urls import brand_pattern, site_domain
 from app.utils import log_fields
 from app.validator import ValidationReport, score_confidence, validate_claims
@@ -271,7 +272,9 @@ def _without_repeats(claims: ExtractedClaims, facts: ExtractedFacts) -> Extracte
     return claims.model_copy(
         update={
             "target_audience": [
-                c for c in claims.target_audience if c.segment.lower() not in groups
+                claim
+                for claim in claims.target_audience
+                if tidy_name(claim.segment).lower() not in groups
             ],
             "leadership": [c for c in claims.leadership if c.name.lower() not in people],
         }

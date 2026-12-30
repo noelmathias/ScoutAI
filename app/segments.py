@@ -1,8 +1,11 @@
-"""Telling what kind of group a target segment is.
+"""Telling what kind of group a target segment is, and which segments are the same group.
 
-The rules only read the group's own name, and its deciding words must be in a quotation.
+The rules only read the group's own name, and what decides its kind must be in a quotation.
 A name that does not settle the matter gets no kind: "individuals", "early teams" and
 "AI agents" are neither an industry, nor a type of company, nor a role.
+
+Two segments are only the same group if nothing in their names sets them apart. Naming a
+group twice is a smaller mistake than losing one.
 """
 
 import re
@@ -43,13 +46,43 @@ _INDUSTRY_MEMBERS = frozenset(
     " airline".split()
 )
 _COMPANIES = frozenset("company business organization organisation firm provider".split())
+# "Healthcare providers" and "public organisations" are not just any companies of their kind.
+_ANY_COMPANY = frozenset("company business firm".split())
 _GROUPS_OF_PEOPLE = frozenset("team professional department".split())
+_CUSTOMERS = frozenset("customer user client".split())
+# "Enterprise customers" are enterprises, but "bank customers" are not banks.
+_ARE_CUSTOMERS = frozenset(
+    "startup scaleup enterprise smb sme nonprofit corporation company business developer".split()
+)
 
 _HEADS = _ROLES | _COMPANY_TYPES | _INDUSTRY_MEMBERS | _COMPANIES | _GROUPS_OF_PEOPLE
+_CONNECTING = r"(?:who|that|which|whose|with|without|in|at|of|from|for|across|on|to|using)"
 # "Developers in banks" are developers, and "teams building APIs" are any teams.
-_DESCRIPTION = re.compile(
-    r"\s(who|that|which|whose|with|without|in|at|of|from|for|across|on|to|using)\s.*"
+_DESCRIPTION = re.compile(rf"\s{_CONNECTING}\s.*")
+
+# Words that do not set one group apart from another.
+_VAGUE = frozenset(
+    "a an the and or who that with in at of from for to every each many other various different"
+    " leading top best".split()
 )
+# What the name of the group says already: a startup is new, and an enterprise is large.
+_IMPLIED = {
+    "startup": frozenset(["new", "young"]),
+    "enterprise": frozenset(["large", "big", "global"]),
+}
+# Words of one family that endings alone do not show.
+_FAMILIES = {
+    "healthcare": "health",
+    "financial": "finance",
+    "analyst": "analytic",
+    "accountant": "accountancy",  # "Account teams" are something else.
+    "accounting": "accountancy",
+    "organisation": "organization",
+    "consultant": "consult",
+    "scientist": "science",
+    "administrator": "admin",
+    "insurer": "insurance",
+}
 
 
 def classify_segment(segment: str, quotes: Iterable[str]) -> SegmentKind | None:
@@ -110,9 +143,89 @@ def _own_name(segment: str) -> str:
     return name
 
 
+def tidy_name(segment: str) -> str:
+    """Write a group as one: "a new startup" becomes "New startups".
+
+    Only the article and the number are changed, so the page still supports the name.
+    """
+    name = re.sub(r"^(an?|the|every|each)\s+(?=\S)", "", segment, flags=re.IGNORECASE)
+    words = name.split()
+    is_one_group = _own_name(name).split() == name.lower().split() and not re.search(
+        r",|&|/|\b(and|or)\b", name, re.IGNORECASE
+    )
+    if words and is_one_group:
+        word = words[-1].lower().replace("-", "")
+        if word in _HEADS and _singular(word) == word:
+            name = " ".join([*words[:-1], _plural(words[-1])])
+    return name[:1].upper() + name[1:]
+
+
+def group_key(segment: str) -> tuple[bool, frozenset[str]]:
+    """Return what is equal for two names of the same group.
+
+    "Marketers" and "marketing teams" are the same. "Software companies" and "software teams"
+    are not, so the key also tells organisations from people.
+    """
+    words = [word for word in _words(segment) if word not in _VAGUE] or _words(segment)
+    companies = _COMPANY_TYPES | _INDUSTRY_MEMBERS
+    while len(words) > 1 and (  # "Developer teams", "enterprise customers".
+        (words[-1] in _CUSTOMERS and words[-2] in _ARE_CUSTOMERS)
+        or (words[-1] in _GROUPS_OF_PEOPLE and words[-2] in _ROLES | companies)
+        or (words[-1] in _ANY_COMPANY and words[-2] in companies)
+    ):
+        words.pop()
+    *before, head = words
+    is_company = head in _COMPANIES | _COMPANY_TYPES | _INDUSTRY_MEMBERS or (
+        head in _INDUSTRIES and not before
+    )
+    if before and head in _ANY_COMPANY | _GROUPS_OF_PEOPLE:
+        words = before
+    implied = _IMPLIED.get(head, frozenset())
+    return is_company, frozenset(_family(word) for word in words if word not in implied)
+
+
+def only_describes(segment: str, group: str) -> bool:
+    """Tell whether a segment is another group with a description: "developers who ship".
+
+    "Developers in banks" is a group of its own, because the description names one. So are
+    "teams without developers" and "companies with 500 employees".
+    """
+    name, start = segment.lower(), f"{group.lower()} "
+    if not name.startswith(start) or re.search(r"\bwithout\b|\d", name.removeprefix(start)):
+        return False
+    first, *others = name.removeprefix(start).split()
+    last = group.lower().split()[-1]
+    is_activity = first.endswith("ing") and _singular(last) != last
+    names_a_group = set(_words(" ".join(others))) & (
+        _INDUSTRIES | _INDUSTRY_MEMBERS | _COMPANY_TYPES
+    )
+    return is_activity or (bool(re.fullmatch(_CONNECTING, first)) and not names_a_group)
+
+
+def _family(word: str) -> str:
+    """Reduce "marketer" and "marketing" to the same, but not "marketplace".
+
+    Only known groups lose "-er", because "contractors" are not "contract teams".
+    """
+    is_known = word in _ROLES | _INDUSTRY_MEMBERS
+    word = _FAMILIES.get(word, word)
+    if not is_known and not word.endswith(("ment", "ing")):
+        return word.removesuffix("e")
+    shortened = re.sub(r"(ment|ing|er|or)$", "", word)
+    while shortened != word and len(shortened) >= 4:
+        word, shortened = shortened, re.sub(r"(ment|ing|er|or)$", "", shortened)
+    return word.removesuffix("e")
+
+
+def _plural(word: str) -> str:
+    if re.search(r"[^aeiou]y$", word, re.IGNORECASE):
+        return f"{word[:-1]}ies"
+    return f"{word}es" if re.search(r"(s|x|ch|sh)$", word) else f"{word}s"
+
+
 def _words(text: str) -> list[str]:
     joined = re.sub(r"[-\u2010\u2011]", "", text.lower())  # "Start-ups" are startups.
-    return [_singular(word) for word in re.findall(r"[^\W_]+", joined)]
+    return [_singular(word) for word in re.findall(r"[^\W_]+[+#]*", joined)]
 
 
 def _singular(word: str) -> str:
