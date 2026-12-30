@@ -191,6 +191,252 @@ def test_overview_must_have_exactly_two_sentences(sentences: list[str]) -> None:
     assert report.facts.company_overview is None
 
 
+TOLD = "Build production-grade applications with a Postgres database and Authentication"
+
+
+def overview_from(quote: str, first: str, second: str) -> ValidationReport:
+    """Check an overview whose two sentences both cite the same quotation."""
+    claims = [{"source_id": "S1", "quote": quote, "sentence": text} for text in (first, second)]
+    page = make_page(f"# Acme\n\n{quote}\n\nAcme is the Postgres development platform.")
+    return validate(make_claims(company_overview=claims), make_company(page))
+
+
+@pytest.mark.parametrize(
+    ("quote", "said", "corrected"),
+    [
+        (
+            TOLD,
+            "It offers production-grade applications with a Postgres database.",
+            "It lets customers build production-grade applications with a Postgres database.",
+        ),
+        (
+            "Build, test, and deploy advanced voice AI agents in minutes",
+            "It offers advanced voice AI agents in minutes",
+            "It lets customers build, test, and deploy advanced voice AI agents in minutes.",
+        ),
+        (
+            "Create powerful, custom websites with your team",
+            "It provides custom websites.",
+            "It lets customers create custom websites.",
+        ),
+        (
+            "The easy way: Build AI workflows, apps & agents",
+            "It offers AI workflows, apps, and agents.",
+            "It lets customers build AI workflows, apps, and agents.",
+        ),
+    ],
+)
+def test_what_customers_do_is_not_what_the_company_offers(
+    quote: str, said: str, corrected: str
+) -> None:
+    report = overview_from(quote, "Acme is the Postgres development platform.", said)
+
+    assert report.facts.company_overview is not None
+    assert report.facts.company_overview.summary.endswith(f"platform. {corrected}")
+    assert "customers do this and not the company" in reasons(report)
+    checked = [claim for claim in report.checked if claim.section == "company_overview"]
+    assert [claim.is_supported for claim in checked] == [True, True]  # The score stays the same.
+
+
+def test_platform_does_not_build_what_its_customers_build() -> None:
+    said = "Acme is a Postgres platform that builds production-grade applications."
+
+    report = overview_from(TOLD, said, "It offers a Postgres database and Authentication.")
+
+    assert report.facts.company_overview.summary == (
+        "Acme is a Postgres platform that lets customers build production-grade applications. "
+        "It offers a Postgres database and Authentication."
+    )
+
+
+def test_every_action_of_the_customers_is_corrected() -> None:
+    quote = "Build and scale AI workflows and agents across 100 apps with Acme"
+    said = "Acme is a platform that builds and scales AI workflows and agents across 100 apps."
+
+    report = overview_from(quote, said, "It connects AI agents and workflows across 100 apps.")
+
+    assert report.facts.company_overview.summary.startswith(
+        "Acme is a platform that lets customers build and scale AI workflows and agents across "
+    )
+
+
+def test_what_a_customer_of_the_platform_builds_is_not_corrected() -> None:
+    said = "Acme is a platform for every team that builds apps."
+
+    report = overview_from("Build apps faster.", said, "It helps every team build apps faster.")
+
+    assert report.facts.company_overview is not None
+    assert report.facts.company_overview.summary.startswith(f"{said} ")
+    assert "customers do this" not in reasons(report)
+
+
+@pytest.mark.parametrize(
+    ("quote", "first", "second", "summary"),
+    [
+        (  # Zapier's homepage.
+            "Build and scale AI workflows and agents across 10,000+ apps with Acme—the most "
+            "connected AI orchestration platform",
+            "Acme is the most connected AI orchestration platform that builds and scales AI "
+            "workflows and agents across 10,000+ apps.",
+            "It connects AI agents and workflows across 10,000+ apps.",
+            "Acme is the most connected AI orchestration platform that lets customers build and "
+            "scale AI workflows and agents across 10,000+ apps. "
+            "It connects AI agents and workflows across 10,000+ apps.",
+        ),
+        (  # Supabase's homepage.
+            "Build production-grade applications with a Postgres database, Authentication, "
+            "instant APIs, Realtime, Functions, Storage and Vector embeddings",
+            "Acme is the Postgres development platform.",
+            "It offers production-grade applications with a Postgres database, Authentication, "
+            "instant APIs, Realtime, Functions, Storage and Vector embeddings",
+            "Acme is the Postgres development platform. "
+            "It lets customers build production-grade applications with a Postgres database, "
+            "Authentication, instant APIs, Realtime, Functions, Storage and Vector embeddings.",
+        ),
+    ],
+)
+def test_known_overviews_with_the_wrong_actor_are_corrected(
+    quote: str, first: str, second: str, summary: str
+) -> None:
+    report = overview_from(quote, first, second)
+
+    assert report.facts.company_overview is not None
+    assert report.facts.company_overview.summary == summary
+
+
+@pytest.mark.parametrize(
+    ("quote", "said"),
+    [
+        (TOLD, "It offers a Postgres database and Authentication."),
+        (TOLD, "It helps teams build production-grade applications."),
+        (TOLD, "It lets customers build production-grade applications."),
+        ("Get dashboards for all teams", "It offers dashboards for all teams."),
+        ("Build with an API and dashboards", "It offers an API and dashboards."),
+        ("Build internal tools with AI", "It provides tools with AI."),
+        ("Build AI agents for support", "It offers AI for support."),
+        ("The company can build and run hosting", "It offers hosting."),
+    ],
+)
+def test_sentence_with_the_right_actor_stays_as_it_is(quote: str, said: str) -> None:
+    report = overview_from(quote, "Acme is the Postgres development platform.", said)
+
+    assert report.facts.company_overview.summary.endswith(f"platform. {said}")
+    assert "customers do this" not in reasons(report)
+
+
+POSTGRES = "Acme is a platform for building applications with a Postgres database."
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "repeats"),
+    [
+        (POSTGRES, "It provides a Postgres development platform built by developers.", True),
+        (POSTGRES, "It provides a platform for building applications.", True),
+        (POSTGRES, "It offers authentication, realtime, storage, and edge functions.", False),
+        # The category again, but with news.
+        (POSTGRES, "It offers one platform with monitoring, orchestration and hosting.", False),
+        ("Acme is an API platform.", "It helps teams design, test, and monitor APIs.", False),
+    ],
+)
+def test_second_sentence_that_only_repeats_the_first_is_noticed(
+    first: str, second: str, repeats: bool
+) -> None:
+    text = f"{first}\n\n{second.replace('It ', 'Acme ', 1)}"
+    claims = [
+        {"source_id": "S1", "quote": quote, "sentence": sentence}
+        for quote, sentence in zip(text.split("\n\n"), (first, second))
+    ]
+
+    report = validate(make_claims(company_overview=claims), make_company(make_page(text)))
+
+    assert report.facts.company_overview.summary == f"{first} {second}"  # It is true, so it stays.
+    assert ("only repeats" in (report.overview_problem or "")) is repeats
+
+
+def problem_with(title: str, *sentences: str) -> str | None:
+    """Return the problem of an overview whose sentences stand on the page word for word."""
+    claims = [{"source_id": "S1", "quote": text, "sentence": text} for text in sentences]
+    page = make_page("\n\n".join(sentences), title=title)
+    report = validate(make_claims(company_overview=claims), make_company(page))
+    assert report.facts.company_overview.summary == " ".join(sentences)  # It is kept.
+    return report.overview_problem
+
+
+@pytest.mark.parametrize(
+    ("title", "second", "problem"),
+    [
+        ("Acme: Build AI Workflows, Apps & Agents", "It offers production apps.", "offers what"),
+        ("Acme: Build AI Workflows, Apps & Agents", "It offers fast onboarding.", None),
+        ("Build applications with a Postgres database", "It offers a Postgres database.", None),
+        ("Acme | The scheduling platform", "It offers production apps.", None),
+        ("Build internal tools with AI", "It offers tools for every clinic.", None),
+        ("Acme", "It helps companies ship better products by building them.", "does what"),
+        ("Acme", "It helps companies save money by automating invoices.", None),
+    ],
+)
+def test_doubt_about_who_does_something_is_a_reason_to_ask_again(
+    title: str, second: str, problem: str | None
+) -> None:
+    found = problem_with(title, "Acme is a platform to build internal tools.", second)
+
+    assert (found is None) if problem is None else (problem in found)
+
+
+@pytest.mark.parametrize(
+    ("second", "summary"),
+    [
+        ("It lets teams write to your clinic.", None),  # The page does not say this.
+        ("It helps us fill empty appointments.", None),
+        (
+            "It fills the empty appointments of your clinics.",
+            "It fills the empty appointments of the customer's clinics.",
+        ),
+    ],
+)
+def test_sentence_that_only_addresses_the_reader_is_kept_in_reserve(
+    second: str, summary: str | None
+) -> None:
+    report = validate(make_claims(company_overview=overview(WHAT_IT_IS, second)))
+
+    assert report.facts.company_overview is None  # So that the LLM is asked again.
+    assert '"you" or "we"' in reasons(report)
+    assert report.claims - report.claims_supported == 1
+    completed = report.with_spare_sentences().facts.company_overview
+    assert (completed and completed.summary) == (summary and f"{WHAT_IT_IS} {summary}")
+
+
+WHAT_IT_IS, WHAT_IT_DOES = (claim.sentence for claim in make_claims().company_overview)
+REPEATED = "It provides a platform for dental clinics."
+
+
+@pytest.mark.parametrize(
+    ("earlier", "later", "summary"),
+    [
+        # Each answer has only one good sentence.
+        ([WHAT_IT_IS, "It sells cars."], ["Acme sells cars.", WHAT_IT_DOES], WHAT_IT_DOES),
+        (["Acme sells cars.", WHAT_IT_DOES], [WHAT_IT_IS, "It sells cars."], WHAT_IT_DOES),
+        # The later answer is worse, or no better.
+        ([WHAT_IT_IS, WHAT_IT_DOES], ["Acme sells cars.", "It sells cars."], WHAT_IT_DOES),
+        ([WHAT_IT_IS, WHAT_IT_DOES], [WHAT_IT_IS, REPEATED], WHAT_IT_DOES),
+        ([WHAT_IT_IS, REPEATED], ["Acme sells cars.", "It sells cars."], REPEATED),
+        # The later answer is better.
+        ([WHAT_IT_IS, REPEATED], [WHAT_IT_IS, WHAT_IT_DOES], WHAT_IT_DOES),
+        # No second sentence was ever confirmed, and none is made up.
+        ([WHAT_IT_IS, "It sells cars."], [WHAT_IT_IS, "It sells boats."], None),
+    ],
+)
+def test_overview_is_the_best_that_the_answers_confirm_together(
+    earlier: list[str], later: list[str], summary: str | None
+) -> None:
+    first, second = (
+        validate(make_claims(company_overview=overview(*texts))) for texts in (earlier, later)
+    )
+
+    merged = first.merge(second).facts.company_overview
+
+    assert (merged and merged.summary) == (summary and f"{WHAT_IT_IS} {summary}")
+
+
 def test_sentence_with_the_wrong_quotation_gets_the_passage_that_says_it() -> None:
     claims = overview("Acme is a scheduling platform for dental clinics.", "It helps clinics.")
     claims[0]["quote"] = "Write to hello@acme.com for any question."

@@ -183,6 +183,115 @@ def test_rejected_overview_is_asked_for_again_with_the_reason() -> None:
     assert result.profile.confidence_score < 0.95
 
 
+def with_second_sentence(sentence: str) -> dict[str, Any]:
+    first, second = answer()["company_overview"]
+    return answer(company_overview=[first, second | {"sentence": sentence}])
+
+
+REPEATED = "It provides a platform for dental clinics."
+
+
+def test_overview_that_repeats_itself_is_asked_for_once_more() -> None:
+    server = FakeOllama(with_second_sentence(REPEATED), answer())
+
+    [result] = enrich(server)
+
+    _, again = server.requests
+    assert "only repeats the first" in again["messages"][1]["content"]
+    lists = again["format"]["properties"]
+    assert [lists[name]["maxItems"] for name in ("target_audience", "leadership")] == [0, 0]
+    [plain] = enrich(FakeOllama(answer()))
+    assert result.profile.company_overview == plain.profile.company_overview
+    assert result.profile.leadership == plain.profile.leadership
+    assert result.profile.target_audience == plain.profile.target_audience
+
+
+@pytest.mark.usefixtures("no_waiting")
+@pytest.mark.parametrize(
+    "reply",
+    [
+        with_second_sentence(REPEATED),
+        with_second_sentence("It sells cars."),
+        "no JSON",
+        httpx.ReadTimeout("slow"),
+        httpx.Response(500),
+    ],
+)
+def test_first_overview_stays_if_the_new_one_is_no_better(reply: Any) -> None:
+    [once] = enrich(FakeOllama(with_second_sentence(REPEATED)), llm_max_attempts=1)
+
+    [result] = enrich(FakeOllama(with_second_sentence(REPEATED), reply))
+
+    assert result.profile == once.profile  # Neither the score nor the status differs.
+    assert result.profile.company_overview.data.summary.endswith(REPEATED)
+    assert result.metrics.error is None and result.metrics.extraction_succeeded
+
+
+def test_failed_request_for_a_better_overview_does_not_stop_the_others() -> None:
+    document = make_company(ABOUT_PAGE, group_page("Acme for Banks", "banks"))
+    server = FakeOllama(
+        with_second_sentence(REPEATED), "no JSON", only_group("Banks", "Acme for Banks")
+    )
+
+    [result] = enrich(server, document)
+
+    assert segments(result) == ["Dental clinics", "Banks"]
+
+
+def test_repeating_overview_is_not_asked_for_again_if_only_one_attempt_is_allowed() -> None:
+    server = FakeOllama(with_second_sentence(REPEATED), answer())
+
+    enrich(server, llm_max_attempts=1)
+
+    assert len(server.requests) == 1
+
+
+def test_good_overview_is_not_asked_for_again() -> None:
+    server = FakeOllama(answer())
+
+    enrich(server)
+
+    assert len(server.requests) == 1
+
+
+def test_answers_with_one_good_sentence_each_make_an_overview_together() -> None:
+    first, second = answer()["company_overview"]
+    wrong = {"source_id": "S1", "quote": "Made up words here", "sentence": "It sells cars."}
+    server = FakeOllama(
+        answer(company_overview=[first, wrong]), answer(company_overview=[wrong, second])
+    )
+
+    [result] = enrich(server)
+
+    summary = f"{first['sentence']} {second['sentence']}"
+    assert result.profile.company_overview.data.summary == summary
+    assert statuses(result.profile) == [FOUND] * 4
+
+
+TO_THE_READER = "It fills the empty appointments of your clinics."
+
+
+@pytest.mark.usefixtures("no_waiting")
+@pytest.mark.parametrize(
+    "reply", [with_second_sentence(TO_THE_READER), "no JSON", httpx.ReadTimeout("slow")]
+)
+def test_sentence_that_addressed_the_reader_saves_the_overview(reply: Any) -> None:
+    [result] = enrich(FakeOllama(with_second_sentence(TO_THE_READER), reply))
+
+    overview = result.profile.company_overview
+    assert overview.data.summary.endswith("the empty appointments of the customer's clinics.")
+    assert len(overview.data.evidence) == 2
+
+
+def test_answer_without_the_problem_is_better_than_a_reworded_one() -> None:
+    server = FakeOllama(with_second_sentence(TO_THE_READER), answer())
+
+    [result] = enrich(server)
+
+    assert len(server.requests) == 2
+    assert "the customer's" not in result.profile.company_overview.data.summary
+
+
 def test_missing_leaders_do_not_cause_a_second_request() -> None:
     server = FakeOllama(answer(leadership=[]))
 

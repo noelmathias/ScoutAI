@@ -65,6 +65,13 @@ NO_FACTS = ExtractedFacts(
 )
 
 
+_BETTER_OVERVIEW = (
+    "A program checked your last answer. {problem} Now fill only company_overview, with quotes "
+    "that are copied exactly. Let the second sentence name what customers get from the product "
+    "or do with it, and quote a passage that says so."
+)
+
+
 @dataclass(frozen=True, slots=True)
 class CompanyResult:
     profile: CompanyProfile
@@ -141,6 +148,7 @@ async def _enrich(
             work.error = "The website's pages contain no readable text"
         else:
             await _extract(work, client, settings)
+            await _improve_overview(work, client, settings)
             await _extract_found_leaders(work, client, settings)
             await _extract_audiences(work, client, settings)
     except LlmError as exc:
@@ -150,6 +158,8 @@ async def _enrich(
         work.error = f"Unexpected problem: {type(exc).__name__}"
 
     try:
+        if not work.report.facts.company_overview:
+            work.report = work.report.with_spare_sentences()
         profile = _build_profile(work)
     except Exception as exc:
         _log_crash("profile_crashed", document, exc, settings)
@@ -228,6 +238,36 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
         raise error or LlmResponseError("The LLM gave no answer")
     if error:  # What the earlier answers have found stays.
         work.error = str(error)
+
+
+async def _improve_overview(
+    work: _Extraction, client: OllamaClient, settings: Settings
+) -> None:
+    """Ask once more if the second overview sentence repeats the first one, or is doubtful.
+
+    The overview stays unless the new answer gives a better one, and whatever goes wrong here
+    has no effect on the profile.
+    """
+    url = work.document.website_url
+    problem = work.report.overview_problem
+    if problem is None or work.prompt is None or settings.llm_max_attempts < 2:
+        return
+    logger.info(log_fields("overview_requested_again", url=url, reason=problem))
+    prompt = work.prompt.limited_to(["company_overview"])
+    try:
+        correction = _BETTER_OVERVIEW.format(problem=problem)
+        reply = await client.ask(prompt.messages_with(correction), prompt.schema)
+        work.usages.append(reply.usage)
+        claims = ExtractedClaims.model_validate_json(reply.content)
+    except (LlmError, ValidationError) as exc:
+        logger.warning(log_fields("overview_kept", url=url, reason=type(exc).__name__))
+        return
+    overview = NO_CLAIMS.model_copy(update={"company_overview": claims.company_overview})
+    report = work.report.merge(validate_claims(overview, work.document, work.sources))
+    if report.overview_problem:
+        logger.info(log_fields("overview_kept", url=url, reason="the new answer is no better"))
+        return
+    work.report = report
 
 
 def _without_extra_pages(document: CompanyDocument) -> CompanyDocument:

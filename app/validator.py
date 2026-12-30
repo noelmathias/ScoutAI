@@ -14,9 +14,10 @@ Rejected claims are kept with the reason, for the metrics and for a second attem
 
 import re
 from collections.abc import Callable, Hashable, Iterable, Sequence
-from dataclasses import dataclass, field
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import chain
+from itertools import product
 from typing import TypeVar
 from urllib.parse import urlsplit
 
@@ -109,6 +110,9 @@ class CheckedClaim:
     is_optional: bool = False  # It is about an extra page, made for one group of customers.
 
 
+OverviewSentence = tuple[str, list[Evidence]]
+
+
 @dataclass(slots=True)
 class ValidationReport:
     """The confirmed facts, and how many claims it took to get them.
@@ -122,6 +126,23 @@ class ValidationReport:
     added_by_program: int = 0  # Contact addresses that the LLM left out.
     profiles: list[ProfileRecord] = field(default_factory=list)  # Where they were found.
     rejections: list[Rejection] = field(default_factory=list)
+    sentences: list[OverviewSentence] = field(default_factory=list)  # Confirmed ones, all of them.
+    # Rejected for addressing the reader, and true without that. Only for want of better ones.
+    spare_sentences: list[OverviewSentence] = field(default_factory=list)
+    slogans: list[str] = field(default_factory=list)  # The titles and descriptions of all pages.
+
+    @property
+    def overview_problem(self) -> str | None:
+        """Say why the overview could be better, although each of its sentences is confirmed."""
+        overview = self.facts.company_overview
+        return _overview_problem(overview, self.sentences, self.slogans) if overview else None
+
+    def with_spare_sentences(self) -> "ValidationReport":
+        """Complete a missing overview with sentences that only addressed the reader."""
+        said = [*self.sentences, *self.spare_sentences]
+        overview = self.facts.company_overview or _best_overview([], said, self.slogans)
+        facts = self.facts.model_copy(update={"company_overview": overview})
+        return replace(self, facts=facts, sentences=said)
 
     @property
     def claims(self) -> int:
@@ -179,9 +200,12 @@ class ValidationReport:
         leadership = _distinct_people(mine.leadership + theirs.leadership)
         kept = {(member.name, member.linkedin_url) for member in leadership}
         profiles = {(p.name, p.linkedin_url): p for p in (*later.profiles, *self.profiles)}
+        said = list(_distinct([*self.sentences, *later.sentences], _sentence_key))
         return ValidationReport(
             facts=ExtractedFacts(
-                company_overview=mine.company_overview or theirs.company_overview,
+                company_overview=_best_overview(
+                    [mine.company_overview, theirs.company_overview], said, self.slogans
+                ),
                 target_audience=_distinct_groups(mine.target_audience + theirs.target_audience),
                 contact_points=mine.contact_points or theirs.contact_points,
                 leadership=leadership,
@@ -190,6 +214,9 @@ class ValidationReport:
             added_by_program=self.added_by_program,
             profiles=[profile for key, profile in profiles.items() if key in kept],
             rejections=list(dict.fromkeys([*self.rejections, *later.rejections])),
+            sentences=said,
+            spare_sentences=[*self.spare_sentences, *later.spare_sentences],
+            slogans=self.slogans,
         )
 
 
@@ -213,13 +240,16 @@ class _Validator:
         self._report = ValidationReport(
             ExtractedFacts(
                 company_overview=None, target_audience=[], contact_points=[], leadership=[]
-            )
+            ),
+            slogans=[text for page in self._pages.values() for text in page.texts[1:]],
         )
 
     def run(self, claims: ExtractedClaims) -> ValidationReport:
-        overview = self._check(
-            "company_overview", claims.company_overview, self._sentence, _sentence_key
+        overview = _distinct(
+            self._check("company_overview", claims.company_overview, self._sentence, _sentence_key),
+            _sentence_key,
         )
+        self._report.sentences = overview
         groups = [single for claim in claims.target_audience for single in _split_groups(claim)]
         audience = self._check("target_audience", groups, self._segment, _segment_key)
         contacts = self._check(
@@ -227,7 +257,7 @@ class _Validator:
         )
         leaders = self._check("leadership", claims.leadership, self._leader, _person_key)
         self._report.facts = ExtractedFacts(
-            company_overview=self._overview(_distinct(overview, _sentence_key)),
+            company_overview=self._overview(overview),
             target_audience=_distinct_groups(audience),
             contact_points=self._complete(_distinct(contacts, _contact_key)),
             leadership=_distinct_people(leaders),
@@ -313,6 +343,11 @@ class _Validator:
         """
         sentence = plain(claim.sentence)
         if ADDRESSES_READER.search(sentence):
+            reworded = re.sub(r"\byour\b", "the customer's", sentence)
+            if not ADDRESSES_READER.search(reworded):
+                with suppress(NotConfirmed):
+                    claim = claim.model_copy(update={"sentence": reworded})
+                    self._report.spare_sentences.append(self._sentence(claim, page, quote))
             raise NotConfirmed('it says "you" or "we" instead of describing the company')
         without_brand = re.sub(self._brand, " ", sentence, flags=re.IGNORECASE)
         names = re.findall(r"(?<=\s)[A-Z]\w+", without_brand)
@@ -325,6 +360,11 @@ class _Validator:
             page, quotes = self._find_better_quotation(stems, page)
         if not set(_NUMBER.findall(sentence)) <= set(_NUMBER.findall(" ".join(quotes))):
             raise NotConfirmed("the quotation does not have the same numbers")
+        corrected = _with_the_right_actor(sentence, quotes[0])
+        if corrected != sentence:
+            reason = "corrected, because customers do this and not the company"
+            self._reject("company_overview", sentence[:MAX_QUOTE_CHARS], reason)
+            sentence = corrected
         if sentence[-1] not in ".!?":
             sentence += "."
         return sentence, [Evidence(source_url=page.url, quote=text) for text in quotes]
@@ -360,17 +400,14 @@ class _Validator:
         pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
         return any(pattern.search(text) for page in self._pages.values() for text in page.texts)
 
-    def _overview(self, parts: list[tuple[str, list[Evidence]]]) -> CompanyOverview | None:
+    def _overview(self, parts: list[OverviewSentence]) -> CompanyOverview | None:
         if len(parts) != 2:
             return None  # With one sentence missing, there is no two-sentence summary.
-        texts, evidence = zip(*parts, strict=True)
         try:
-            return CompanyOverview(
-                summary=" ".join(texts),
-                evidence=_distinct(chain.from_iterable(evidence), lambda e: e.quote),
-            )
+            return _joined(*parts)
         except ValidationError as exc:
-            self._reject("company_overview", " ".join(texts), exc.errors()[0]["msg"])
+            summary = " ".join(text for text, _ in parts)
+            self._reject("company_overview", summary, exc.errors()[0]["msg"])
             return None
 
     def _segment(self, claim: AudienceClaim, page: PageText, quote: str) -> AudienceSegment:
@@ -717,8 +754,120 @@ def _distinct_people(members: Iterable[TeamMember]) -> list[TeamMember]:
 # What makes two facts of a section the same claim.
 
 
-def _sentence_key(part: tuple[str, list[Evidence]]) -> str:
+def _sentence_key(part: OverviewSentence) -> str:
     return _normalised(part[0])
+
+
+def _joined(first: OverviewSentence, second: OverviewSentence) -> CompanyOverview:
+    return CompanyOverview(
+        summary=f"{first[0]} {second[0]}",
+        evidence=_distinct([*first[1], *second[1]], lambda evidence: evidence.quote),
+    )
+
+
+def _best_overview(
+    overviews: Iterable[CompanyOverview | None],
+    said: Sequence[OverviewSentence],
+    slogans: Sequence[str],
+) -> CompanyOverview | None:
+    """Return the first overview without a problem, or else the first one.
+
+    If one answer has only a good first sentence and another only a good second one, the two
+    make an overview together. Every sentence has been confirmed on its own.
+    """
+    known = [overview for overview in overviews if overview]
+    first = [part for part in said if not _GOES_ON.match(part[0])]
+    second = [part for part in said if _GOES_ON.match(part[0])]
+    for pair in product(first, second):
+        with suppress(ValidationError):
+            known.append(_joined(*pair))
+    better = (overview for overview in known if not _overview_problem(overview, said, slogans))
+    return next(better, known[0] if known else None)
+
+
+def _overview_problem(
+    overview: CompanyOverview, said: Iterable[OverviewSentence], slogans: Iterable[str]
+) -> str | None:
+    """Say why the second sentence should be a better one, or return None.
+
+    This never makes a sentence false, so it is no reason to do without an overview.
+    """
+    texts = {text for text, _ in said}
+    parts = ((overview.summary.removesuffix(f" {second}"), second) for second in texts)
+    first, second = next((pair for pair in parts if pair[0] in texts), ("", ""))
+    if first and _repeats(first, second):
+        return "The second company_overview sentence only repeats the first."
+    offered = _COMPANY_DOES.search(second)
+    if offered and any(
+        _names_same_thing(offered["what"], told["what"])
+        for slogan in slogans
+        for told in _INSTRUCTION.finditer(slogan)
+    ):
+        return (
+            "The second company_overview sentence says that the company offers what "
+            "its customers make with the product."
+        )
+    if {_stem(verb) for verb in _BY_DOING.findall(second)} & _stems(first):
+        return (
+            "The second company_overview sentence says that the company does what its "
+            "customers do with the product."
+        )
+    return None
+
+
+def _repeats(first: str, second: str) -> bool:
+    """Tell whether at most half of what the second sentence says is new.
+
+    "Acme is a platform for clinics. It provides a platform built for clinics." tells one
+    thing twice. Naming the platform again is fine if the sentence goes on to say more.
+    """
+    words = _key_stems(second)
+    return 2 * len(words - _key_stems(first)) <= len(words)
+
+
+def _with_the_right_actor(sentence: str, quote: str) -> str:
+    """Correct a sentence that has the company do what the quotation tells customers to do.
+
+    "Build apps with a database" does not mean that Acme offers or builds apps. The correction
+    is "It lets customers build apps with a database", in the words of the two.
+    """
+    for told in _INSTRUCTION.finditer(quote):
+        for claimed in _COMPANY_DOES.finditer(sentence):
+            if claimed["who"] and _SOMEONE_ELSE.search(sentence[: claimed.start()]):
+                continue  # "A platform for every team that builds apps" is right.
+            if _is_same_thing(claimed["what"], told["what"]):
+                who = f"{claimed['who']} " if claimed["who"] else ""
+                does = f"{who}lets customers {told['actions'].lower()} {claimed['what']}"
+                return sentence[: claimed.start()] + does
+    return sentence
+
+
+def _names_same_thing(offered: str, told: str) -> bool:
+    """Tell whether "production apps at high speed" is one of "AI workflows, apps & agents".
+
+    The words before the noun can differ, so this is a reason to ask, and not to correct.
+    """
+    name = _NAME_ENDS.split(f" {offered.lower()}", maxsplit=1)[0].split(",")[0].strip()
+    told = re.split(r" (?:with|for|in|on|using|that)\b", told.lower(), maxsplit=1)[0]
+    things = re.split(r",| & | and ", told)
+    nouns = {_stem(words[-1]) for thing in things if (words := _WORDS.findall(thing))}
+    return bool(name) and name not in _TOO_GENERAL and _stem(_WORDS.findall(name)[-1]) in nouns
+
+
+def _is_same_thing(claimed: str, told: str) -> bool:
+    """Tell whether "apps with a database" and "powerful, custom apps in minutes" are both apps."""
+
+    def words(name: str) -> list[str]:
+        return [_stem(word) for word in _WORDS.findall(name) if not _HOW.fullmatch(word)]
+
+    claimed, told = (
+        _NAME_ENDS.split(f" {text.lower()}", maxsplit=1)[0].strip() for text in (claimed, told)
+    )
+    same = words(claimed.split(",")[0])
+    if not same or claimed in _TOO_GENERAL:
+        return False
+    # A comma can stand before another thing, or between two adjectives.
+    return any(words(name)[-len(same) :] == same for name in (told, told.split(",")[0]))
 
 
 def _segment_key(item: AudienceSegment) -> str:
@@ -765,6 +914,33 @@ def _says_all_of(segment: str, quote: str) -> bool:
     general = {word for word in words_of(segment) if not _key_stems(word)}
     return words_of(segment) - general <= words_of(quote)
 
+
+# How a second overview sentence starts. It cannot stand alone.
+_GOES_ON = re.compile(r"It\b")
+# What a website tells its visitors to do with the product. "Get", "try" or "explore" are not
+# here, because what one gets is what the company offers.
+_ACTIONS = (
+    r"(?:automate|build|code|create|deploy|design|develop|launch|make|manage|monitor|optimi[sz]e"
+    r"|plan|prototype|publish|run|scale|schedule|send|ship|test|track|write)"
+)
+_AND = r"(?:,? (?:and|&) |, )"
+_INSTRUCTION = re.compile(
+    rf"(?:^|[.:!?|–—] )(?P<actions>{_ACTIONS}(?:{_AND}{_ACTIONS})*) (?P<what>[^.!?|]+)",
+    re.IGNORECASE,
+)
+_COMPANY_DOES = re.compile(
+    rf"\b(?:(?<=^It )(?P<it>offers|provides)|(?P<who>that|which) {_ACTIONS}e?s"
+    rf"(?:{_AND}{_ACTIONS}e?s)*) (?P<what>.+)"
+)
+_SOMEONE_ELSE = re.compile(r"\b(?:for|by|of|with|helps|lets|gives)\b")
+_BY_DOING = re.compile(r"\bby (\w+ing)\b")
+_NAME_ENDS = re.compile(
+    r"[.:;|–—]| (?:and|at|by|for|from|in|into|on|or|that|to|using|which|with|without)\b| &"
+)
+_WORDS = re.compile(r"[\w'’-]+")
+# "It offers tools" can be true although customers "build internal tools" with them.
+_TOO_GENERAL = frozenset(["tools", "software", "solutions", "features", "products", "services"])
+_HOW = re.compile(r"an?|the|your|better|faster|online|together|\w+ly")  # "Apps faster" are apps.
 
 _USED_BY = r"(?:used|trusted|loved|chosen) by"
 _HELPS = r"(?:for|helps?|enables?|empowers?|gives?|lets?|allows?)"
