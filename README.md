@@ -17,8 +17,9 @@ postman.com ──> 8 pages ──> 16 claims by the LLM ──> 14 confirmed �
 - **Try it:** [Installation](#installation-and-setup), then
   `python -m app.main --enrich postman.com supabase.com vapi.ai`
 - **How good is it?** F1 is 78.5% on a small benchmark that was built with the help of an AI
-  model and that no person has audited. [Testing and evaluation](#testing-and-evaluation) says
-  what that does and does not mean.
+  model and that no person has audited. It belongs to the saved run, which is older than some of
+  the features below. [Testing and evaluation](#testing-and-evaluation) says what it does and does
+  not mean.
 
 ## Table of contents
 
@@ -79,6 +80,8 @@ ScoutAI is the take-home project for an AI Engineer internship at SoftwareBrio. 
   and `robots.txt` is always obeyed.
 - **Discovery of relevant subpages.** Links are scored by address and label. Pages about facts
   that are still missing come first; logins, translations and other domains are never opened.
+- **Pages for single customer groups.** If the other pages name few user groups, up to eight pages
+  such as "/solutions/healthcare" are read as well, each with an LLM request of its own.
 - **JavaScript-rendered pages.** The crawler waits until the main text has stopped growing, not
   only until the network is quiet.
 - **Content cleaning.** Menus, footers, cookie banners, scripts and hidden elements are removed,
@@ -92,6 +95,8 @@ ScoutAI is the take-home project for an AI Engineer internship at SoftwareBrio. 
   profiles, with rules that keep customers, investors and guest speakers out.
 - **Evidence verification.** Every quotation is looked up word for word. Claims without proof
   are rejected, and the reason is recorded.
+- **Overview checks.** If the overview credits the company with what its customers do, or says the
+  same thing twice, it is corrected or asked for once more.
 - **Confidence scoring.** Calculated from measurements by a published formula, never by the LLM.
 - **Error isolation and partial results.** A broken page does not end a crawl, and a failed
   company does not end a run. Finished companies are saved at once.
@@ -215,7 +220,7 @@ enough. Each extraction is then one request to Ollama's native `/api/chat` endpo
 
 | Local inference gives | It costs |
 | --- | --- |
-| No API key, price per token or rate limit | Two to four minutes per company without a GPU |
+| No API key, price per token or rate limit | [Several minutes](#tokens-and-runtime) per company without a GPU |
 | Page text is not sent to an LLM provider | A 3.3 GB download, and several GB of memory during a run |
 | A fixed model version that does not change behind your back | A small model misses more facts than a large hosted one is likely to |
 | Reviewers can run it without an account | Browser and model compete for memory, so the browser is closed before extraction starts |
@@ -246,7 +251,7 @@ flowchart TD
         PROMPT["Prompt and JSON Schema<br/>prompt.py, candidates.py, highlights.py"] --> LLM["Ollama runtime<br/>running qwen3.5:4b"]
         LLM --> PARSE["Structured claims<br/>Pydantic"]
         PARSE --> VALIDATE["Evidence validator<br/>validator.py, leadership.py, contacts.py"]
-        VALIDATE -- "overview or audience missing:<br/>ask again with reasons" --> PROMPT
+        VALIDATE -- "overview or audience missing, or<br/>overview doubtful: ask again" --> PROMPT
         VALIDATE --> SCORE["Confidence score<br/>fixed formula"]
     end
 
@@ -300,7 +305,8 @@ What happens to one company, from its domain to the JSON file:
     support what is claimed.
 12. **Acceptance or rejection.** Confirmed claims become facts. If the overview or the audience is
     missing, or a user group that the website clearly names, the model gets one more attempt with
-    the reasons. Leaders named only on pages from a search are asked about in a separate request.
+    the reasons. A [doubtful overview](#company-overview) is asked for once more. Leaders named only
+    on pages from a search, and each page for a single customer group, get separate requests.
 13. **Confidence calculation.** Six measurements go into a fixed formula.
 14. **Pydantic validation.** The profile has to be consistent: no fact without evidence, no
     evidence from a page that was not loaded, no status that contradicts the data.
@@ -335,6 +341,8 @@ flowchart LR
     E --> P{"Planner"}
     P -- "good link waiting,<br/>page budget left" --> V["visit_page"]
     V --> D
+    P -- "nothing else left,<br/>few user groups known" --> A["visit_page<br/>for one customer group"]
+    A --> E
     P -- "links used up,<br/>leaders or profiles missing" --> G["search_google"]
     G --> E
     P -- "nothing missing, nothing left,<br/>or budget used up" --> X(["Stop"])
@@ -344,8 +352,8 @@ flowchart LR
 | --- | --- | --- |
 | `visit_page` | Loads up to `MAX_CONCURRENT_PAGES` pages at once | When the planner chooses it |
 | `search_google` | Sends one query to SerpApi | When the planner chooses it, and only with a key |
-| `discover_links` | Queues the promising links of a page | After every visit |
-| `inspect_page` | Looks for what a profile needs | After every visit |
+| `discover_links` | Queues the promising links of a page | After every visit, except to a page for a single customer group |
+| `inspect_page` | Looks for what a profile needs | As above |
 | `evaluate_gaps` | Compares the findings with the goal | After every step |
 
 ### How gaps steer the next step
@@ -365,6 +373,8 @@ loses 15. A link that merely hints at something, such as an article called "Meet
 followed only while that subject is missing. Team and news lists are followed for at most two
 more pages.
 
+[Pages for single customer groups](#pages-for-single-customer-groups) are not part of this ranking.
+
 "Enough" steers the crawl and nothing else. What is recognised here never goes directly into the
 profile, and a small company can end with "missing" needs although everything was found.
 
@@ -374,7 +384,7 @@ profile, and a small company can end with "missing" needs although everything wa
 | --- | --- |
 | `requirements_met` | Nothing is missing any more |
 | `nothing_left` | No promising link and no useful search remains |
-| `page_budget` | 8 pages from links, or 3 from searches, are used up |
+| `page_budget` | 8 pages from links, or 3 from searches, are used up. If pages for single customer groups were needed, they have been visited by then |
 | `search_budget` | Only another search could help, and all 5 are used up |
 | `step_budget`, `time_budget` | 60 steps or 300 seconds |
 | `homepage_unavailable`, `error` | The site could not be crawled; pages loaded before an error are kept |
@@ -395,6 +405,29 @@ this repository**:
 For Supabase, the website's links led to one leader. Two searches brought up the agenda of the
 company's conference and an event page, which name three more. The last three searches looked
 for their LinkedIn profiles.
+
+### Pages for single customer groups
+
+Many companies have a page for each kind of customer. Such a page often names a group that no other
+page mentions. The program recognises them by their address alone:
+
+| Address | Counts as a page for a customer group |
+| --- | --- |
+| `/solutions/…`, `/industries/…`, `/industry/…`, `/sectors/…`, `/for/…`, `/for-…` | Yes, directly below the homepage |
+| Pages about partners, or about switching from or comparing with a competitor | No |
+| Subdomains, deeper folders, addresses with a query | No |
+
+- **When.** They are visited last, and only if fewer than three user groups have been recognised by
+  then. If the crawl ends because nothing is missing, or because its steps or time are used up, they
+  are left out.
+- **How many.** At most `MAX_AUDIENCE_PAGES_PER_COMPANY`, eight by default, on top of the other page
+  budgets. Addresses that name a known kind of customer come first, then the order of the website's
+  links. All of them count towards the limits for steps and time. `robots.txt` applies as always.
+- **What for.** Each page gets a short LLM request of its own with only the top of the page, about 400
+  tokens. The answer is one group or "none", because the same folders have pages about features and
+  tasks. Such a page can add its group and nothing else: no leader, email address or overview.
+- **They are extras.** They are listed under `optional_pages`. If one does not load, the company is
+  not `partial`. If the LLM fails on one, the profile stays as it is.
 
 ### Google search
 
@@ -445,8 +478,8 @@ snippet names the company, and no second profile matches.
 
 | Field | Comes from | Accepted if |
 | --- | --- | --- |
-| **Company overview** | Two sentences by the LLM: "Acme is …", then "It offers / provides / helps / lets …" | Each quotation contains at least half of the sentence's words and all its numbers, the names in it are on the pages, and it is not a testimonial |
-| **Target audience** (ICP) | Up to 8 groups named by the LLM | The quotation names the group, and is not about a single customer, the company's own staff or a thing |
+| **Company overview** | Two sentences by the LLM: "Acme is …", then "It offers / provides / helps / lets …" | Each quotation contains at least half of the sentence's words and all its numbers, the names in it are on the pages, and it is not a testimonial. See [below](#company-overview) |
+| **Target audience** (ICP) | Up to 8 groups named by the LLM, and one from each page for a customer group | The quotation has every word that says who the group is, and is not about a single customer, the company's own staff or a thing |
 | **Public emails** | Found by the program in the pages. The LLM can only choose from the list, and the program adds acceptable addresses that it leaves out | The address is on the site, at the company's domain. Others need an official contact page that offers them |
 | **Leaders** | Name and title from the LLM | The page ties name, title and company together |
 | **LinkedIn URL** | Links next to the person's name, or a search result | See [below](#leaders-and-linkedin-profiles) |
@@ -468,12 +501,40 @@ These are candidates, not facts. If the LLM does not report one, it stays out of
 under `candidates` in `metrics.json`, and lowers the confidence score. Missing leaders or contacts alone
 are no reason to ask a second time, because that would invite guesses.
 
+### Company overview
+
+A small model likes to turn "Build apps with a database" into "It offers apps". Customers build the
+apps, not the company. Each sentence can be true to its words and still have the wrong actor, or the
+second can repeat the first. So the program looks for these problems after the usual checks:
+
+| Problem | What happens |
+| --- | --- |
+| The quotation tells customers to "Build X", and the sentence says that the company offers X or is a platform "that builds X" | Corrected to "lets customers build X", with the verb of the quotation |
+| The second sentence seems to credit the company with what customers make or do, but its own quotation does not prove it | Asked for once more |
+| At most half of the second sentence's key words are new | Asked for once more |
+
+The extra request is only about the overview, and is made once at most, if `LLM_MAX_ATTEMPTS` is at
+least 2. **The new answer is used only if none of these problems is left.** If it is no better, invalid
+or fails, the first overview stays, and so do the status and the score. A repetitive but true overview
+is better than none.
+
+Two more rules help if an overview would be missing. A good first sentence from one answer and a good
+second one from another are put together. And if a sentence was rejected only for saying "your", it is
+used as a last resort with "the customer's" instead, after passing all other checks.
+
+The rules know a few common patterns in English. They do not understand the text, so an overview can
+still be vague, repetitive or slightly wrong.
+
 ### Target audience
 
 Only groups that the website names are accepted. "Fintech companies", concluded from a customer
 story, is rejected. So are names that clearly stand for things, such as "customer data" or
 "pricing plans". The same group is listed once with up to three quotations, so "developer teams"
 and "developers" become one entry.
+
+A [page for a single customer group](#pages-for-single-customer-groups) has to say that the group uses
+the product, or that it is made for it: "Acme for clinics", "helps clinics …". Tasks, features and
+software such as "AI agents" are refused.
 
 Where the name leaves no doubt, fixed rules add a `kind`: `industry` (banks), `company_type`
 (startups, enterprises) or `role` (developers, QA engineers). A role is someone who uses the
@@ -527,11 +588,15 @@ steps:
    the wrong passage. If the program finds the proof on a page, that passage becomes the
    evidence. An exact quotation with the wrong page number is corrected too, but still counts
    as a mistake in the score.
-5. **Accept or reject.** Rejected claims are listed with their reason in `metrics.json`, and never
-   appear in the profile.
+5. **Accept or reject.** Rejected claims are listed with their reason in `metrics.json`, and do not
+   appear in the profile. The one exception is a sentence of the overview that is
+   [reworded](#company-overview) because it said "your".
 
 **Repeated claims count once**, whether they were accepted or not. A model that lists
 "developers" five times cannot raise its own score.
+
+A sentence of the overview whose actor was corrected counts as confirmed. Its original wording is still
+listed among the rejections, so that the change can be seen.
 
 These checks show that a page says something. They do not show that it is true, and an overview
 can pass although a nuance is off, because its wording is compared by shared words.
@@ -559,9 +624,9 @@ score = field_coverage
 | --- | --- |
 | `field_coverage` | Sections found: overview 35%, audience 25%, leadership 25%, contacts 15%. "Not found" counts half, "failed" nothing |
 | `evidence_coverage` | Share of claims whose quotation is on the cited page |
-| `validation_pass_rate` | Share of claims that passed every check |
+| `validation_pass_rate` | Share of claims that passed every check. Rejected claims about optional pages are left out |
 | `source_coverage` | Number of different pages cited, out of three |
-| `crawl_coverage` | Share of visited pages that loaded |
+| `crawl_coverage` | Share of visited pages that loaded, without optional ones |
 | `candidate_coverage` | Share of the people and user groups noticed by the program that made it into the profile |
 
 Supabase in the sample output, as an example: all sections were found, all quotations exist, and
@@ -570,6 +635,11 @@ Supabase in the sample output, as an example: all sections were found, all quota
 ```text
 1.0 × (1.0 + 0.88) / 2 × (0.65 + 0.15 + 0.15) × (0.7 + 0.3) = 0.89
 ```
+
+**Optional pages** are the ones [for single customer groups](#pages-for-single-customer-groups). Nobody
+knows before reading one whether it is about a group at all, so a wrong guess there says little about
+the rest of the profile and does not lower the pass rate. A confirmed group counts like any other claim,
+and a quotation that is not on the page still lowers `evidence_coverage`.
 
 The factors are multiplied, so a strong one cannot hide a weak one. The maximum is 0.95, because
 automatic checks cannot prove every nuance, and a profile without a single confirmed fact gets 0.
@@ -689,14 +759,21 @@ one item per list and two of its eight pages:
 | `status` of a section | `found`; `not_found`: pages were read, but gave nothing that could be confirmed; `failed`: extraction did not work, and `error` says why |
 | `confidence_score`, `confidence_basis` | The score and the measurements behind it |
 | `crawl_metadata` | Pages tried and pages loaded. `processing_status` is `completed`, `partial` if a page or section failed, or `failed` if every section did |
+| `crawl_metadata.optional_pages` | Those of the tried pages that are extras, each for one customer group. Whether they loaded affects neither the status nor the score. Left out if there are none |
 
 A missing overview or audience is always `failed`, because every company website has them.
 Contacts and leaders can honestly be `not_found`.
 
 To check a fact, open its `source_url` and search for the `quote`. Websites change, so a quotation
-can disappear later. The program has changed slightly since this run as well: it would now write
-"New startups" for Supabase's "New startup", and list Vapi's "Global enterprises" under
-"Enterprises".
+can disappear later.
+
+**The program has changed since this run**, and the sample does not show these changes:
+
+- It did not yet read pages for single customer groups, so there is no `optional_pages` in the file.
+- It did not yet look for repetition in the overview. Supabase's second sentence mostly repeats the first,
+  and would now be asked for once more.
+- Groups are named and merged a little differently. "New startup" would now be "New startups", and Vapi's
+  "Global enterprises" would be listed under "Enterprises".
 
 ### metrics.json
 
@@ -707,7 +784,7 @@ the run, it has for every company:
 | --- | --- |
 | `content` | How much text was available, and how much was sent |
 | `llm` | Answers, tokens and seconds, as counted by Ollama |
-| `claims` | Accepted and rejected claims, each rejection with its reason |
+| `claims` | Accepted and rejected claims, each rejection with its reason. `rejected_optional` counts those about optional pages |
 | `claims.linkedin_profiles` | For each profile: the page that links it, or the search query and result title that it was accepted for |
 | `candidates` | People and groups that the program noticed, and those that the profile lacks |
 | `navigation` | Every step of the agent: tool, target, reason, outcome, what it found and what was still missing |
@@ -874,7 +951,9 @@ qwen3.5:4b: 24949 prompt and 1916 completion tokens, 601 s of 691 s in the LLM
 Written to <project folder>\output\output.json, with the metrics next to it
 ```
 
-Without a GPU, expect two to four minutes per company. A GPU that Ollama supports is faster.
+Without a GPU, expect two to four minutes per company in the LLM, and a few more if pages for single
+customer groups are read; see [Tokens and runtime](#tokens-and-runtime). A GPU that Ollama supports
+is faster.
 
 ### Where the results go
 
@@ -970,6 +1049,8 @@ The crawler identifies itself as `CompanyInfoCrawler` and does not try to get ar
 | What goes wrong | What ScoutAI does | Company status | Exit code |
 | --- | --- | --- | --- |
 | Some subpages fail | Continues with the others; `crawl_coverage` falls | `partial` | 0 |
+| An optional page fails, or the LLM's answer about it | Goes on without it | Not affected | 0 |
+| The request for a better overview fails or does not help | Keeps the first overview | Not affected | 0 |
 | No leaders or emails can be confirmed | Reports `not_found` | `completed` | 0 |
 | A Google search fails | Up to three attempts, then goes on without searching | Not affected | 0 |
 | The homepage cannot be loaded | All sections `failed` with the reason, confidence 0 | `failed` | 1 |
@@ -1013,7 +1094,7 @@ python -m pytest -m ollama                 # Real answers from qwen3.5:4b
 
 | Group | Tests | What is covered |
 | --- | --- | --- |
-| Offline suite (default) | 2,171 | Everything below, with simulated browser, websites, Ollama and SerpApi |
+| Offline suite (default) | 2,370 | Everything below, with simulated browser, websites, Ollama and SerpApi |
 | `integration` | 10 | 4 with a local site (late content, error pages, next pages, browser crash), 6 with live websites |
 | `ollama` | 8 | Answer format, repeatability, context errors, telling a company's people from everyone else |
 
@@ -1026,7 +1107,8 @@ down.
 ### Benchmark results
 
 These are the committed results for the committed sample, from
-[evaluation/report.json](evaluation/report.json):
+[evaluation/report.json](evaluation/report.json). The sample is
+[older than the current version](#output-format), which has no published results yet:
 
 | | Correct | Wrong | Missed | Precision | Recall | F1 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1065,7 +1147,8 @@ that it never opened. Supabase's audience is the clearest gap, with 3 of 13 grou
   correct / (correct + missed). **F1** is the harmonic mean of the two.
 - **Matching follows fixed rules.** No LLM acts as a judge, and there are no similarity scores.
   Other wordings, such as "CFO" for "Chief Financial Officer", must be listed in the dataset. An
-  overview is split into single claims, and a failed section counts as missed. Name, title and LinkedIn
+  overview is split into single claims, which do not show whether a sentence names the wrong actor or
+  repeats another. A failed section counts as missed. Name, title and LinkedIn
   profile of a leader are separate facts.
 - **The table shows micro averages**, in which every fact has the same weight. The report also has macro
   averages, in which every company or field has the same weight.
@@ -1176,6 +1259,11 @@ Ollama reuses a prompt that it has just read, so a repeated run
 is faster. There is no price per token, and `metrics.json` does not estimate electricity or hardware.
 Searches use up the quota of your SerpApi plan; the sample needed ten.
 
+The sample run is older than the pages for single customer groups and the second request for a better
+overview. On the same computer, each of those pages took about 15 to 35 seconds in the LLM, so the default
+of eight can add up to about four minutes for a company. `MAX_AUDIENCE_PAGES_PER_COMPANY=0` turns
+them off. A second request for the overview is as large as the main one.
+
 ## Configuration reference
 
 **No variable is required.** The defaults work as they are, and `SERPAPI_API_KEY` is needed only for
@@ -1190,7 +1278,7 @@ value outside its range, or an unknown name in `.env`, stops the program with ex
 | `LLM_MODEL` | `qwen3.5:4b` | | Model name as shown by `ollama list` |
 | `LLM_THINKING` | `false` | | Let the model think first; slow, and needs a larger output limit |
 | `LLM_TIMEOUT_SECONDS` | `900` | 10–7200 | Limit for one answer |
-| `LLM_MAX_ATTEMPTS` | `2` | 1–5 | Answers per company until one is usable |
+| `LLM_MAX_ATTEMPTS` | `2` | 1–5 | Main requests per company until the answer is complete. `1` also turns off the second request for a better overview |
 | `LLM_CONTEXT_TOKENS` | `8192` | 2560–262144 | Context window: instructions, content and answer |
 | `LLM_MAX_OUTPUT_TOKENS` | `1500` | 256–32768 | Part reserved for the answer; the context must be at least 2,000 larger |
 | `LLM_CONTENT_TOKENS` | `4500` | 500–100000 | Estimated tokens of page text sent per company |
@@ -1199,7 +1287,8 @@ value outside its range, or an unknown name in `.env`, stops the program with ex
 | `BROWSER_TIMEOUT_MS` | `30000` | 1000–120000 | Limit for every other browser operation |
 | `RENDER_WAIT_MS` | `3000` | 0–30000 | Longest wait for scripts to finish |
 | `RENDER_RETRY_MS` | `5000` | 0–30000 | Further wait if the main content is still missing |
-| `MAX_PAGES_PER_DOMAIN` | `8` | 1–50 | Pages per company, without those from searches |
+| `MAX_PAGES_PER_DOMAIN` | `8` | 1–50 | Pages per company, without those from searches and those for single customer groups |
+| `MAX_AUDIENCE_PAGES_PER_COMPANY` | `8` | 0–20 | Pages for single customer groups, on top of the others; `0` turns them off |
 | `MAX_PAGE_ATTEMPTS` | `2` | 1–5 | Attempts per page, counting the first |
 | `CRAWL_DELAY_MS` | `1000` | 0–60000 | Minimum time between page loads on one site; `robots.txt` can ask for more |
 | `MAX_NAVIGATION_STEPS` | `60` | 1–200 | Agent steps per company |
@@ -1231,6 +1320,11 @@ Token budgets are estimates, calibrated against the default model.
   CFO" does not prove that she still has the job, and the date of a page is not checked.
 - **Audience checks make mistakes in both directions.** Product features such as "Storage" can
   still pass as an audience, and a few real ones, such as "Open data", are refused.
+- **Pages for customer groups are found by their address.** A website that keeps them elsewhere, or
+  calls them something else, gains nothing. With more than eight, some are not read.
+- **Overviews can still be weak.** Only a few patterns of a wrong actor or a repetition are recognised,
+  and a second answer is not always better. Vague sentences are not noticed. In rare cases, a noun such
+  as "Code security" could be mistaken for an instruction.
 - **Leadership rules are written for English** and for common page layouts. The company's name is
   taken from its domain, so a company with a different name can lose leaders. "We welcome Jane Doe as our
   CFO" is not accepted, because it does not say whose CFO, and guests write such texts too.
