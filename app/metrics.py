@@ -79,6 +79,12 @@ class ClaimMetrics(StrictModel):
     claims: int
     supported: int
     rejected: int
+    rejected_optional: int = Field(
+        default=0,
+        exclude_if=lambda count: not count,
+        description="Those of the rejected ones that are about optional pages. They do not "
+        "lower the profile's validation_pass_rate.",
+    )
     quotations_verified: int = Field(description="Found word for word on the cited page.")
     sources_corrected: int = Field(description="Found word for word, but on another page.")
     evidence_verification_rate: Score | None = Field(
@@ -97,6 +103,7 @@ class ClaimMetrics(StrictModel):
             claims=report.claims,
             supported=report.claims_supported,
             rejected=report.claims - report.claims_supported,
+            rejected_optional=report.rejected_optional,
             quotations_verified=report.quotations_verified,
             sources_corrected=report.sources_corrected,
             evidence_verification_rate=_rate(report.quotations_verified, report.claims),

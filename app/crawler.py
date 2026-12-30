@@ -253,10 +253,11 @@ class DomainCrawler:
                         return reason
                     case Search(query, reason):
                         await self._search_step(query, reason)
-                    case Visit(reason=reason, found=found) as visit:
+                    case Visit(reason=reason, found=found, audience=audience) as visit:
                         # Empty if robots.txt forbids all that was waiting.
                         if urls := await self._next_batch(visit):
                             self._state.found_pages_requested += len(urls) if found else 0
+                            self._state.audience_pages_requested += len(urls) if audience else 0
                             await self._visit_step(urls, reason)
         except Exception as exc:  # The pages loaded so far are still useful.
             _log_crash("navigation_crashed", self._homepage, exc)
@@ -270,7 +271,8 @@ class DomainCrawler:
         visits = await asyncio.gather(*map(self.visit_page, urls))
         for url, visit in zip(urls, visits, strict=True):
             new_links, found = 0, []
-            if self._record(visit.result):
+            # What a page for one group of customers says is left to the LLM.
+            if self._record(visit.result) and not visit.result.for_audience:
                 new_links = self.discover_links(url, visit)
                 found = await self.inspect_page(visit.result)
             done.append((url, visit.result.outcome.value, new_links, found))
@@ -374,11 +376,15 @@ class DomainCrawler:
     async def _next_batch(self, visit: Visit) -> list[str]:
         batch: list[str] = []
         state, frontier = self._state, self._state.frontier
-        while len(batch) < visit.size and (
-            url := frontier.pop_found(state.findings.leaders)
-            if visit.found
-            else frontier.pop(state.missing, visit.indexes)
-        ):
+
+        def pop() -> str | None:
+            if visit.audience:
+                return frontier.pop_audience_page()
+            if visit.found:
+                return frontier.pop_found(state.findings.leaders)
+            return frontier.pop(state.missing, visit.indexes)
+
+        while len(batch) < visit.size and (url := pop()):
             if not await self._robots.is_allowed(url):
                 logger.info(log_fields("page_skipped", url=url, reason="robots.txt"))
             elif await self._robots.crawl_delay(url) > MAX_ROBOTS_DELAY_SECONDS:
@@ -393,7 +399,9 @@ class DomainCrawler:
         key = page_key(url)
         known = pages.get(key)
         succeeded = result.outcome is PageOutcome.SUCCESS
-        if known and (known.outcome is PageOutcome.SUCCESS or not succeeded):
+        # The failure of another page must stay visible, even if an optional one leads there.
+        is_optional = result.for_audience and not (known and known.for_audience)
+        if known and (known.outcome is PageOutcome.SUCCESS or not succeeded or is_optional):
             logger.info(log_fields("page_dropped", url=url, reason="redirect to a known page"))
             return False
         pages[key] = result
@@ -463,6 +471,7 @@ class DomainCrawler:
             HOMEPAGE_RELEVANCE if url == self._homepage else self._state.frontier.score_of(url)
         )
         found_by_search = self._state.frontier.is_from_search(url)
+        for_audience = self._state.frontier.is_for_audience(url)
         if page is None or outcome is not PageOutcome.SUCCESS:
             error = (error or "Unknown problem")[:500]
             return _Visit(
@@ -474,6 +483,7 @@ class DomainCrawler:
                     attempts=attempts,
                     relevance=relevance,
                     found_by_search=found_by_search,
+                    for_audience=for_audience,
                     rendering=page.rendering if page else None,
                 ),
                 retry_after=page.retry_after if page else None,
@@ -487,6 +497,7 @@ class DomainCrawler:
             title=page.title,
             html=page.html,
             found_by_search=found_by_search,
+            for_audience=for_audience,
             rendering=page.rendering,
         )
         return _Visit(result, page.links)
@@ -581,6 +592,7 @@ def failed_document(crawl: CrawlResult) -> CompanyDocument:
             processing_status=ProcessingStatus.FAILED,
             pages_visited=crawled.pages_visited,
             successful_pages=crawled.successful_pages,
+            optional_pages=crawled.optional_pages,
         ),
         pages=[],
         emails=[],

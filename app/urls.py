@@ -192,6 +192,40 @@ def score_link(url: str, text: str, domain: str) -> Relevance | None:
     return Relevance(score, category) if score > 0 else None
 
 
+# Where websites keep a page for each group of customers: "/solutions/healthcare", "/for/banks".
+_INDUSTRY_FOLDERS = frozenset(["industries", "industry", "sectors"])
+_AUDIENCE_FOLDERS = _INDUSTRY_FOLDERS | {"solutions", "for"}
+_AUDIENCE_PAGE = re.compile(r"for-[a-z]")  # "/for-startups"
+# Pages about leaving a competitor, and those for business partners instead of customers.
+_NOT_FOR_CUSTOMERS = re.compile(
+    r"\b(switch|migrate|migration|alternatives?|compare|vs|versus"
+    r"|partners?|affiliates?|alliances?|resellers?)\b"
+)
+
+
+def is_audience_page(url: str, domain: str) -> bool:
+    """Tell whether an address looks like the page for one group of customers.
+
+    It is only a guess. The same folders also have pages about features and tasks, so what a
+    page says decides, see ``app.prompt.build_audience_prompt``.
+    """
+    parts = urlsplit(url)
+    host = (parts.hostname or "").removeprefix("www.")
+    path = _LOCALE.sub("/", parts.path.lower(), count=1).strip("/")
+    *folders, name = path.split("/")
+    if host != domain or parts.query or is_excluded(url, domain) or _NOT_FOR_CUSTOMERS.search(name):
+        return False
+    if folders:
+        return len(folders) == 1 and folders[0] in _AUDIENCE_FOLDERS
+    return _AUDIENCE_PAGE.match(name) is not None
+
+
+def is_industry_page(url: str) -> bool:
+    """Tell whether a website itself calls the subject of a page an industry."""
+    *folders, _ = urlsplit(url).path.lower().strip("/").split("/")
+    return bool(folders) and folders[-1] in _INDUSTRY_FOLDERS
+
+
 def is_excluded(url: str, domain: str) -> bool:
     """Tell whether a page is of no use whoever links to it: logins, apps, translations."""
     parts = urlsplit(url)

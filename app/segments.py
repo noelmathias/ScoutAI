@@ -59,6 +59,18 @@ _ARE_CUSTOMERS = frozenset(
     "startup scaleup enterprise smb sme nonprofit corporation company business developer".split()
 )
 
+_MEMBERS = frozenset(
+    "people user owner buyer member individual family student creative brand merchant shop store"
+    " studio institution association foundation charity community college council".split()
+)
+_DOERS = re.compile(r"(er|or|ist|ian|eur)$")  # "Coder", "creator", "florist", "musician"
+_NOT_DOERS = frozenset(
+    "computer container controller folder offer processor scanner scheduler trigger".split()
+)
+_SOFTWARE_AGENT = re.compile(
+    r"\b(ai|voice|virtual|autonomous|software|coding|llm|chat)[- ]agents?$", re.IGNORECASE
+)
+
 # Never a customer, whatever stands before them: "public APIs", "customer data".
 _THINGS = frozenset(
     # Technology
@@ -70,6 +82,8 @@ _THINGS = frozenset(
     " tracker template file document report spreadsheet email message notification"
     " conversation call page number order invoice transaction ticket price pricing plan"
     " subscription appointment task scheduling monitoring reporting"
+    # Events
+    " event hackathon webinar conference meetup"
     # Qualities
     " reliability scalability scale speed performance productivity flexibility efficiency"
     # Weather
@@ -166,6 +180,27 @@ def is_thing(segment: str) -> bool:
     return bool(names) and all(map(_names_a_thing, names))
 
 
+def names_people(segment: str) -> bool:
+    """Tell whether a name stands for people or organisations by its last word alone.
+
+    "Creative teams", "vibe coders" and "sellers" do. "Marketplaces", "healthcare" and
+    "strategic alignment" do not, so something else has to show who they are.
+    """
+    last = segment.lower().split()[-1]
+    head = _singular(last)
+    is_doer = head != last and bool(_DOERS.search(head)) and head not in _NOT_DOERS
+    return is_doer or head in _HEADS | _CUSTOMERS | _MEMBERS
+
+
+def is_industry(name: str) -> bool:
+    return name.lower() in _INDUSTRIES
+
+
+def is_software_agent(segment: str) -> bool:
+    """Recognise "AI agents" and "voice agents", but not "insurance agents"."""
+    return bool(_SOFTWARE_AGENT.search(segment))
+
+
 def _names_a_thing(name: list[str]) -> bool:
     described = [word for word in name if word not in _VAGUE]
     if len(described) == 1 and described[0] in _DEPARTMENTS:
@@ -173,6 +208,25 @@ def _names_a_thing(name: list[str]) -> bool:
     head = _words(name[-1])[-1:]
     is_alone = len(described) == 1
     return not _THINGS.isdisjoint(head) or (is_alone and not _THINGS_ALONE.isdisjoint(head))
+
+
+def without_praise(segment: str) -> str:
+    """Turn "leading enterprises" into "enterprises"."""
+    words = segment.split()
+    while len(words) > 1 and words[0].lower() in _VAGUE:
+        words.pop(0)
+    return " ".join(words)
+
+
+def other_number(word: str) -> str:
+    """Return the plural of a singular word, and the other way round."""
+    singular = _singular(word.lower())
+    return singular if singular != word.lower() else _plural(singular)
+
+
+def words_of(text: str) -> set[str]:
+    """Return the words of a text in the singular, to compare names with."""
+    return set(_words(text))
 
 
 def _own_name(segment: str) -> str:

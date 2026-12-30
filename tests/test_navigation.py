@@ -469,3 +469,81 @@ def test_list_that_leads_in_circles_ends() -> None:
     circle = [Link(f"https://acme.com/team?cursor={c}", "Next") for c in "ab"]
 
     assert len(visited(Frontier(DOMAIN), "/team", circle)) == 3
+
+
+# --- Pages for one group of customers each -----------------------------------
+
+# Unlike "/solutions/...", these addresses are of no use as ordinary links.
+GROUP_PAGES = ("/for/fraud-detection", "/for/startups", "/for-healthcare")
+FOR_GROUPS = "each page may be for a group of customers"
+
+
+def test_audience_pages_come_after_every_link_and_search() -> None:
+    links = state("/pricing", *GROUP_PAGES, missing=[AUDIENCE, LEADERS])
+
+    step = plan(links)
+    assert isinstance(step, Visit) and not step.audience
+    assert links.frontier.pop(links.missing) == "https://acme.com/pricing"
+    assert isinstance(plan(links), Search)
+    assert plan(links, max_searches_per_company=0) == Visit(3, FOR_GROUPS, audience=True)
+
+
+@pytest.mark.parametrize("missing", [[], [LEADERS], [CONTACT, LINKEDIN]])
+def test_audience_pages_are_only_visited_if_the_audience_is_missing(missing: Any) -> None:
+    step = plan(state(*GROUP_PAGES, missing=missing, can_search=False))
+
+    assert isinstance(step, Stop)
+
+
+def test_audience_pages_have_a_budget_of_their_own() -> None:
+    current = state("/pricing", *GROUP_PAGES, missing=[AUDIENCE], can_search=False)
+    current.pages_requested = 8
+    settings = {"max_pages_per_domain": 8, "max_audience_pages_per_company": 2}
+
+    # The ordinary budget is used up, and the link that waits stays where it is.
+    assert plan(current, **settings) == Visit(2, FOR_GROUPS, audience=True)
+    current.pages_requested, current.audience_pages_requested = 9, 1
+    assert plan(current, **settings) == Visit(1, FOR_GROUPS, audience=True)
+    current.pages_requested, current.audience_pages_requested = 10, 2
+    assert plan(current, **settings) == Stop(StopReason.PAGE_BUDGET)
+    # Those visited do not count as ordinary pages.
+    more = settings | {"max_pages_per_domain": 9}
+    assert plan(current, **more) == Visit(1, "best links for target_audience")
+
+
+def test_audience_pages_can_be_switched_off() -> None:
+    current = state(*GROUP_PAGES, missing=[AUDIENCE], can_search=False)
+
+    assert isinstance(plan(current, max_audience_pages_per_company=0), Stop)
+
+
+def test_time_and_step_budgets_end_audience_pages_as_well() -> None:
+    current = state(*GROUP_PAGES, missing=[AUDIENCE], can_search=False)
+
+    assert plan(current, 60, max_navigation_seconds=60) == Stop(StopReason.TIME_BUDGET)
+    current.steps = 5
+    assert plan(current, max_navigation_steps=5) == Stop(StopReason.STEP_BUDGET)
+
+
+def test_audience_pages_that_name_a_known_group_come_first_and_each_once() -> None:
+    frontier = state(*GROUP_PAGES, *GROUP_PAGES).frontier
+
+    urls = [frontier.pop_audience_page() for _ in range(4)]
+
+    assert urls == [
+        "https://acme.com/for/startups",
+        "https://acme.com/for-healthcare",
+        "https://acme.com/for/fraud-detection",
+        None,
+    ]
+    assert not frontier.has_audience_page()
+    assert all(frontier.is_for_audience(url) for url in urls[:3])
+    assert frontier.add([Link(urls[0], "")]) == 0
+
+
+def test_audience_page_that_was_visited_as_an_ordinary_link_is_not_visited_again() -> None:
+    frontier = state("/solutions/startups", missing=[AUDIENCE]).frontier
+
+    assert frontier.pop([AUDIENCE]) == "https://acme.com/solutions/startups"
+    assert not frontier.is_for_audience("https://acme.com/solutions/startups")
+    assert frontier.pop_audience_page() is None

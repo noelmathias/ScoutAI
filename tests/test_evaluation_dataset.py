@@ -216,6 +216,23 @@ def test_metrics_without_a_fingerprint_have_to_fit_the_profiles(tmp_path: Path) 
     assert rejected == RejectedClaims({DOMAIN: 2}, names_predictions=False)
 
 
+def test_rejected_claims_about_optional_pages_do_not_count_in_the_pass_rate(tmp_path: Path) -> None:
+    path = save(tmp_path / "metrics.json", metrics_payload(rejected_optional=1))
+
+    fitting = load_rejected_claims(path, {DOMAIN: profile_with_rates(passed=0.88)})  # 7 of 8
+
+    assert fitting.counts == {DOMAIN: 2}  # Both are still reported.
+    with pytest.raises(BenchmarkError, match="belongs to another run"):
+        load_rejected_claims(path, {DOMAIN: profile_with_rates(passed=0.78)})  # 7 of 9
+
+
+def test_more_optional_rejections_than_rejections_are_refused(tmp_path: Path) -> None:
+    path = save(tmp_path / "metrics.json", metrics_payload(rejected_optional=3))
+
+    with pytest.raises(BenchmarkError, match="rejected_optional is 3, but rejected is only 2"):
+        load_rejected_claims(path, {DOMAIN: profile_with_rates()})
+
+
 def test_metrics_with_the_fingerprint_of_the_profiles_name_them(tmp_path: Path) -> None:
     profile = profile_with_rates()
     metrics = metrics_payload() | {"predictions": fingerprint([profile])}

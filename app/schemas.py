@@ -97,6 +97,7 @@ class StrictModel(BaseModel):
 
 _unset = {"default": None, "exclude_if": lambda value: value is None}
 _false = {"default": False, "exclude_if": lambda value: not value}
+_none_listed = {"default_factory": list, "exclude_if": lambda value: not value}
 
 
 # --- Navigation --------------------------------------------------------------
@@ -252,6 +253,7 @@ class PageResult(StrictModel):
     title: str = ""
     html: str = Field(default="", repr=False, description="Rendered HTML.")
     found_by_search: bool = Field(**_false)
+    for_audience: bool = Field(**_false)
     rendering: Rendering | None = Field(
         **_unset, description="Only given if the main content was not there in time."
     )
@@ -279,14 +281,18 @@ class CrawlResult(StrictModel):
         """
         visited = [page.url for page in self.pages if page.attempts]
         successful = [page.url for page in self.pages if page.outcome is PageOutcome.SUCCESS]
+        optional = [page.url for page in self.pages if page.attempts and page.for_audience]
         if not successful:
             status = ProcessingStatus.FAILED
-        elif len(successful) < len(visited):
+        elif not set(visited) <= {*successful, *optional}:
             status = ProcessingStatus.PARTIAL
         else:
             status = ProcessingStatus.COMPLETED
         return CrawlMetadata(
-            processing_status=status, pages_visited=visited, successful_pages=successful
+            processing_status=status,
+            pages_visited=visited,
+            successful_pages=successful,
+            optional_pages=optional,
         )
 
 
@@ -366,12 +372,19 @@ class PageDocument(StrictModel):
     stats: ContentStats
     warnings: list[str]
     found_by_search: bool = Field(description="Read for the company's leaders only.", **_false)
+    for_audience: bool = Field(description="Read for one group of customers only.", **_false)
+
+    @property
+    def is_extra(self) -> bool:
+        """Tell whether the page is read for one purpose only, by a request of its own."""
+        return self.found_by_search or self.for_audience
 
 
 class CompanyDocument(StrictModel):
     """Everything the LLM may use for one company, most relevant page first.
 
-    Pages that only a search has found come after all others. ``emails`` has none of theirs.
+    Pages that are read for one purpose only come after all others. ``emails`` has none of
+    theirs.
     """
 
     website_url: HttpUrl
@@ -611,14 +624,28 @@ class CrawlMetadata(StrictModel):
     processing_status: ProcessingStatus
     pages_visited: list[HttpUrl] = Field(description="Every page attempted.")
     successful_pages: list[HttpUrl] = Field(description="Pages that loaded.")
+    optional_pages: list[HttpUrl] = Field(
+        **_none_listed,
+        description="Visited pages that are extras, each for one group of customers. Whether "
+        "they loaded affects neither the status nor the confidence score.",
+    )
+
+    @property
+    def required_pages(self) -> tuple[int, int]:
+        """Return how many pages loaded, and how many were visited, without the optional ones."""
+        optional = set(self.optional_pages)
+        loaded = sum(url not in optional for url in self.successful_pages)
+        return loaded, sum(url not in optional for url in self.pages_visited)
 
     @model_validator(mode="after")
     def _pages_are_consistent(self) -> Self:
-        for pages in (self.pages_visited, self.successful_pages):
+        for pages in (self.pages_visited, self.successful_pages, self.optional_pages):
             if len(set(pages)) != len(pages):
                 raise ValueError("a page must not be listed twice")
         if not set(self.successful_pages) <= set(self.pages_visited):
             raise ValueError("successful_pages must all appear in pages_visited")
+        if not set(self.optional_pages) <= set(self.pages_visited):
+            raise ValueError("optional_pages must all appear in pages_visited")
         return self
 
 
@@ -648,12 +675,13 @@ class CompanyProfile(StrictModel):
         )
         crawl = self.crawl_metadata
         failed = [section.status is SectionStatus.FAILED for section in sections]
+        loaded, required = crawl.required_pages
         if not crawl.successful_pages and not all(failed):
             raise ValueError("every section must be 'failed' when no page was loaded")
 
         if all(failed):
             expected = ProcessingStatus.FAILED
-        elif any(failed) or len(crawl.successful_pages) < len(crawl.pages_visited):
+        elif any(failed) or loaded < required:
             expected = ProcessingStatus.PARTIAL
         else:
             expected = ProcessingStatus.COMPLETED

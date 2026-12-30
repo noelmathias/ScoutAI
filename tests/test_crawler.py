@@ -965,3 +965,94 @@ def test_text_of_a_page_is_not_logged_with_its_problem(caplog: pytest.LogCapture
     assert crawl.outcomes == {"/": "success", "/about": "no_content", "/team": "error"}
     assert "page_crashed url=https://acme.com/team error=ValueError" in caplog.text
     assert "secret" not in caplog.text
+
+
+# --- Pages for one group of customers each -----------------------------------
+
+GROUPS = [f"/solutions/{name}" for name in ("startups", "healthcare", "agencies", "ai-agents")]
+ESSENTIAL = ["/about", "/team", "/contact", "/pricing"]
+
+
+@pytest.mark.parametrize("max_pages", [1, 3, 5, 8])
+def test_audience_pages_never_take_the_place_of_another_page(max_pages: int) -> None:
+    # The menu names them before everything else.
+    site = {"/": home(*GROUPS, *ESSENTIAL), **ok(*GROUPS, *ESSENTIAL)}
+    limits = {"max_pages_per_domain": max_pages}
+
+    alone = Crawl(site, **limits, max_audience_pages_per_company=0).browser.requests
+    crawl = Crawl(site, **limits, max_audience_pages_per_company=2)
+
+    requests = crawl.browser.requests
+    assert requests[: len(alone)] == alone
+    marked = [str(page.url) for page in crawl.result.pages if page.for_audience]
+    assert marked == requests[len(alone) :]
+    assert len(marked) == 2 and all("/solutions/" in url for url in marked)
+    if max_pages > len(ESSENTIAL):
+        assert {f"{HOME}{path[1:]}" for path in ESSENTIAL} <= set(alone)
+
+
+def test_audience_pages_are_not_visited_if_the_website_names_enough_groups() -> None:
+    text = "Acme is made for developers, designers, marketers and recruiters."
+    start = replace(home(*GROUPS), html=f"<main><h1>Acme</h1><p>{TEXT}</p><p>{text}</p></main>")
+
+    crawl = Crawl({"/": start, **ok(*GROUPS)})
+
+    assert not any(page.for_audience for page in crawl.result.pages)
+
+
+def test_audience_pages_obey_robots_and_their_failures_stay_with_them() -> None:
+    site = {"/": home(*GROUPS, "/about"), **ok("/about", *GROUPS[1:])}
+    limits = {"max_pages_per_domain": 2, "llm_max_attempts": 1}
+
+    crawl = Crawl(site, robots="User-agent: *\nDisallow: /solutions/healthcare", **limits)
+
+    pages = {str(page.url): page for page in crawl.result.pages}
+    assert f"{HOME}solutions/healthcare" not in crawl.browser.requests
+    failed = pages[f"{HOME}solutions/startups"]
+    assert failed.for_audience and failed.outcome is not PageOutcome.SUCCESS
+    for path in ("", "about", "solutions/agencies", "solutions/ai-agents"):
+        assert pages[f"{HOME}{path}"].outcome is PageOutcome.SUCCESS
+    # The failure can be seen, but does not make the crawl incomplete.
+    metadata = crawl.result.metadata()
+    assert metadata.processing_status is ProcessingStatus.COMPLETED
+    assert failed.url in metadata.pages_visited and failed.url in metadata.optional_pages
+    assert failed.url not in metadata.successful_pages
+    [action] = [a for a in crawl.navigation.actions if a.target == str(failed.url)]
+    assert action.outcome == failed.outcome.value
+
+
+def test_failure_of_a_required_page_is_not_hidden_by_optional_ones() -> None:
+    site = {"/": home("/pricing", *GROUPS), **ok(*GROUPS)}
+
+    metadata = Crawl(site, max_pages_per_domain=2).result.metadata()
+
+    assert metadata.processing_status is ProcessingStatus.PARTIAL
+    assert metadata.required_pages == (1, 2)
+
+
+def test_optional_page_that_leads_to_a_failed_one_does_not_replace_it() -> None:
+    site = {"/": home("/pricing", "/for/startups"), "/for/startups": page(f"{HOME}pricing")}
+
+    result = Crawl(site).result
+
+    assert result.metadata().processing_status is ProcessingStatus.PARTIAL
+    [pricing] = [p for p in result.pages if str(p.url) == f"{HOME}pricing"]
+    assert pricing.outcome is not PageOutcome.SUCCESS and not pricing.for_audience
+
+
+@pytest.mark.parametrize("limit", [0, 8])
+def test_audience_pages_do_not_change_the_number_of_new_links(limit: int) -> None:
+    site = {"/": home("/about", "/for/startups", "/for/banks"), **ok("/about")}
+
+    crawl = Crawl(site, max_audience_pages_per_company=limit)
+
+    assert crawl.navigation.actions[0].new_links == 1
+
+
+def test_links_of_audience_pages_are_not_followed() -> None:
+    group = replace(page(f"{HOME}for/startups"), links=(Link(f"{HOME}team", "Team"),))
+    site = {"/": home("/for/startups"), "/for/startups": group, **ok("/team")}
+
+    crawl = Crawl(site)
+
+    assert crawl.browser.requests == [HOME, f"{HOME}for/startups"]

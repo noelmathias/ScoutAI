@@ -6,7 +6,9 @@ is recorded in its profile, and the others carry on.
 
 Pages that only a search has found are not part of these requests. If they name leaders
 whom the profile lacks, a request of its own asks about them. A search can therefore add
-leaders, but not change what is found on the website's other pages.
+leaders, but not change what is found on the website's other pages. The same goes for pages
+that a website has for single groups of customers: each gets a request, and can only add the
+group that it is for.
 """
 
 import asyncio
@@ -28,8 +30,10 @@ from app.metrics import (
 )
 from app.pagetext import Source
 from app.prompt import (
+    NO_GROUP,
     NOT_A_LEADER,
     Prompt,
+    build_audience_prompt,
     build_leader_prompt,
     build_prompt,
     number_sources,
@@ -74,6 +78,7 @@ class _Extraction:
     document: CompanyDocument
     sources: list[Source]  # The website's own pages.
     found_sources: list[Source]  # Those that only a search has found.
+    audience_sources: list[Source]  # Those that may be for one group of customers each.
     report: ValidationReport
     prompt: Prompt | None = None
     candidates: Candidates = field(default_factory=Candidates)
@@ -120,11 +125,12 @@ async def _enrich(
         return _failed_result(document, "Content preparation failed; the log has the reason")
     try:
         numbered = number_sources(document)
-        sources = [source for source in numbered if not source.page.found_by_search]
+        sources = [source for source in numbered if not source.page.is_extra]
         found = [source for source in numbered if source.page.found_by_search]
+        audience = [source for source in numbered if source.page.for_audience]
         # Contact addresses are found without the LLM, so they survive its failure.
         report = validate_claims(NO_CLAIMS, document, sources)
-        work = _Extraction(document, sources, found, report)
+        work = _Extraction(document, sources, found, audience, report)
     except Exception as exc:  # One company must never end the others' extraction.
         _log_crash("validation_crashed", document, exc, settings)
         return _failed_result(document, f"Initial validation failed: {type(exc).__name__}")
@@ -136,6 +142,7 @@ async def _enrich(
         else:
             await _extract(work, client, settings)
             await _extract_found_leaders(work, client, settings)
+            await _extract_audiences(work, client, settings)
     except LlmError as exc:
         work.error = str(exc)
     except Exception as exc:
@@ -165,7 +172,7 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
     missing for good reason, so they are no reason to ask again. If there is a second
     request anyway, it includes the people whom the program recognised.
     """
-    website = _without_found_pages(work.document)
+    website = _without_extra_pages(work.document)
     prompt = work.prompt = build_prompt(website, work.sources, settings)
     work.candidates = prompt.candidates
     shrink = 1.0
@@ -223,11 +230,11 @@ async def _extract(work: _Extraction, client: OllamaClient, settings: Settings) 
         work.error = str(error)
 
 
-def _without_found_pages(document: CompanyDocument) -> CompanyDocument:
-    """Return the document as it would be without a search."""
-    found = {page.source_url for page in document.pages if page.found_by_search}
-    profiles = [m for m in document.linkedin_profiles if m.source_url not in found]
-    pages = [page for page in document.pages if page.source_url not in found]
+def _without_extra_pages(document: CompanyDocument) -> CompanyDocument:
+    """Return the document as it would be without the pages that get requests of their own."""
+    extra = {page.source_url for page in document.pages if page.is_extra}
+    profiles = [m for m in document.linkedin_profiles if m.source_url not in extra]
+    pages = [page for page in document.pages if page.source_url not in extra]
     return document.model_copy(update={"pages": pages, "linkedin_profiles": profiles})
 
 
@@ -263,6 +270,37 @@ async def _extract_found_leaders(
     leaders = NO_CLAIMS.model_copy(update={"leadership": confirmed})
     sources = [*work.sources, *work.found_sources]
     work.report = work.report.merge(validate_claims(leaders, work.document, sources))
+
+
+async def _extract_audiences(
+    work: _Extraction, client: OllamaClient, settings: Settings
+) -> None:
+    """Ask about each page that may be for one group of customers, one page at a time.
+
+    A page can therefore not influence what is found on another one. These pages are an
+    extra: if a request fails, the profile stays as it is.
+    """
+    url = work.document.website_url
+    for source in work.audience_sources:
+        prompt = build_audience_prompt(work.document, source, settings)
+        if prompt is None:
+            continue
+        page_url = source.page.source_url
+        logger.info(log_fields("audience_requested", url=url, page=page_url))
+        try:
+            reply = await client.ask(prompt.messages_with(), prompt.schema)
+            work.usages.append(reply.usage)
+            claims = ExtractedClaims.model_validate_json(reply.content)
+        except (LlmError, ValidationError) as exc:
+            logger.warning(
+                log_fields("audience_failed", url=url, page=page_url, error=type(exc).__name__)
+            )
+            if isinstance(exc, LlmError) and not isinstance(exc, LlmResponseError):
+                return  # The server has a problem, so the other requests would fail as well.
+            continue
+        named = [c for c in claims.target_audience if c.segment.strip(" .").lower() != NO_GROUP]
+        groups = NO_CLAIMS.model_copy(update={"target_audience": named})
+        work.report = work.report.merge(validate_claims(groups, work.document, [source]))
 
 
 def _without_repeats(claims: ExtractedClaims, facts: ExtractedFacts) -> ExtractedClaims:
@@ -333,6 +371,7 @@ def _build_profile(work: _Extraction) -> CompanyProfile:
             processing_status=_overall_status(list(statuses.values()), crawl),
             pages_visited=crawl.pages_visited,
             successful_pages=crawl.successful_pages,
+            optional_pages=crawl.optional_pages,
         ),
     )
 
@@ -364,7 +403,8 @@ def _overall_status(statuses: Sequence[SectionStatus], crawl: CrawlMetadata) -> 
     failed = [status is SectionStatus.FAILED for status in statuses]
     if all(failed):
         return ProcessingStatus.FAILED
-    if any(failed) or len(crawl.successful_pages) < len(crawl.pages_visited):
+    loaded, required = crawl.required_pages
+    if any(failed) or loaded < required:
         return ProcessingStatus.PARTIAL
     return ProcessingStatus.COMPLETED
 
@@ -377,7 +417,7 @@ def _failed_result(
     It uses neither page content nor ``_build_profile``, which may be what has failed.
     """
     crawl = document.crawl_metadata
-    visited, loaded = len(crawl.pages_visited), len(crawl.successful_pages)
+    loaded, required = crawl.required_pages
     profile = CompanyProfile(
         website_url=document.website_url,
         company_overview=Section(status=SectionStatus.FAILED, data=None, error=error),
@@ -390,12 +430,13 @@ def _failed_result(
             validation_pass_rate=0.0,
             field_coverage=0.0,
             source_coverage=0.0,
-            crawl_coverage=round(loaded / visited, 2) if visited else 0.0,
+            crawl_coverage=round(loaded / required, 2) if required else 0.0,
         ),
         crawl_metadata=CrawlMetadata(
             processing_status=ProcessingStatus.FAILED,
             pages_visited=crawl.pages_visited,
             successful_pages=crawl.successful_pages,
+            optional_pages=crawl.optional_pages,
         ),
     )
     return CompanyResult(profile, _minimal_metrics(document, error, usages, succeeded=False))

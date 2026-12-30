@@ -1245,3 +1245,167 @@ def test_search_does_not_decide_between_two_profiles_on_the_website() -> None:
     report = validate(claims, with_results(make_page(ABOUT_TEXT, profiles=profiles), result))
 
     assert report.facts.leadership[0].linkedin_url is None
+
+
+# --- Pages made for one group of customers -----------------------------------
+
+
+def group_of(title: str, name: str, text: str = "Fast.", path: str = "solutions/x") -> list[str]:
+    """Return the segments, each with its evidence, if the LLM quotes the page's title."""
+    page = make_page(text, f"https://acme.com/{path}", title=title, for_audience=True)
+    claims = make_claims(
+        company_overview=[],
+        target_audience=[segment(title, "S2", name)],
+        contact_points=[],
+        leadership=[],
+    )
+    facts = validate(claims, make_company(ABOUT_PAGE, page)).facts
+    return [f"{item.segment}: {item.evidence[0].quote}" for item in facts.target_audience]
+
+
+@pytest.mark.parametrize(
+    ("title", "name", "expected"),
+    [
+        # Professions, companies, teams and industries
+        ("Acme for Insurance Agents", "Insurance Agents", "Insurance Agents"),
+        ("Acme for new startups", "new startups", "New startups"),
+        ("Pixel-perfect websites for creative teams", "creative teams", "Creative teams"),
+        ("Low-code applications for Manufacturing", "Manufacturing", "Manufacturing"),
+        ("Product leader solutions | Acme", "Product leaders", "Product leaders"),
+        ("Hospitality solutions | Acme", "Hospitality", "Hospitality"),
+        # Names that no list in the program has
+        ("Acme for Vibe Coders", "Vibe Coders", "Vibe Coders"),
+        ("Customer Support for Ecommerce Brands", "Ecommerce brands", "Ecommerce Brands"),
+        ("Scheduling software for colleges and shops", "colleges", "Colleges"),
+        ("Acme for Florists", "Florists", "Florists"),
+        ("Acme for Marketplaces", "Marketplaces", "Marketplaces"),
+        ("Why beekeeping companies choose Acme", "beekeeping companies", "Beekeeping companies"),
+    ],
+)
+def test_page_made_for_a_group_names_it(title: str, name: str, expected: str) -> None:
+    assert group_of(title, name) == [f"{expected}: {title}"]
+
+
+@pytest.mark.parametrize(
+    ("title", "name"),
+    [
+        ("Best Project Management Software for Strategic Alignment", "Strategic Alignment"),
+        ("SMS Marketing & Text Message Marketing to Drive ROI", "SMS text marketing"),
+        ("SMS text marketing made simple", "SMS text marketing"),
+        ("API Lifecycle Management | Acme Platform", "API teams"),
+        ("API Governance | Acme Platform", "API Governance"),
+        ("Leading Design & Creative Project Management Software", "Design teams"),
+        ("Real-time rules for every payment", "every payment"),
+        ("Real-time Fraud Detection | Acme", "Fraud Detection"),
+        ("Hosted Postgres by Acme", "Hosted Postgres"),
+        ("Acme for Hackathons", "Hackathons"),
+        ("Acme for AI Agents", "AI Agents"),
+        ("Voice agents choose Acme", "Voice agents"),
+        ("Acme gives global teams enterprise hosting", "Enterprises"),
+        ("Build operational apps in days", "Operations teams"),
+        ("One platform for containers and more", "Containers"),
+        ("Built for database triggers", "Database triggers"),
+    ],
+)
+def test_page_about_a_feature_names_no_group(title: str, name: str) -> None:
+    assert group_of(title, name) == []
+
+
+def test_agents_are_software_if_the_page_says_so() -> None:
+    title = "Acme for Agents | Acme"
+
+    assert group_of(title, "Agents", "Give your AI agents a memory.") == []
+    assert group_of(title, "Agents", "Win more listings.") == [f"Agents: {title}"]
+
+
+def test_line_that_names_the_group_replaces_a_quotation_that_does_not() -> None:
+    line = "Why healthcare companies choose Acme"
+    title = "Build patient apps and health data platforms"
+
+    assert group_of(title, "healthcare companies", f"## {line}\n\nFast.") == [
+        f"Healthcare companies: {line}"
+    ]
+    assert group_of(title, "healthcare companies") == []
+
+
+USERS = "Trusted by over 50 million developers and 500,000 companies."
+
+
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        (USERS, "Developers"),
+        (USERS, "Companies"),
+        ("Loved by developers everywhere.", "Developers"),
+        ("Trusted by startups and enterprises alike.", "Enterprises"),
+        ("Over 50 million developers use Acme.", "Developers"),
+        ("Millions of developers trust Acme every day.", "Developers"),
+        ("Acme helps 500,000+ companies ship faster.", "Companies"),
+        ("Built for platform teams, loved by developers", "Developers"),
+    ],
+)
+def test_users_of_the_product_are_not_whom_a_page_is_for(line: str, name: str) -> None:
+    title = "API Governance | Acme API Platform"
+
+    assert group_of(title, name, f"# Close the API governance gap\n\n{line}") == []
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "path"),
+    [
+        ("Developers | Acme Cloud", USERS, "solutions/x"),
+        ("Ship faster | Acme", USERS, "solutions/developers"),
+        ("Ship faster | Acme", f"# The home of developers\n\n{USERS}", "solutions/x"),
+    ],
+)
+def test_users_of_the_product_count_on_a_page_about_them(title: str, text: str, path: str) -> None:
+    assert group_of(title, "Developers", text, path) == [f"Developers: {USERS}"]
+
+
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        ("Why developers choose Acme for API governance", "Developers"),
+        ("Acme helps platform teams enforce API rules.", "Platform teams"),
+        ("Built for platform teams, loved by developers", "Platform teams"),
+        ("Trusted by 500 companies, built for developers.", "Developers"),
+        ("API governance for healthcare companies", "Healthcare companies"),
+        ("Strategic HR teams use Acme to enforce rules.", "HR teams"),
+    ],
+)
+def test_page_with_a_product_in_its_headings_can_name_a_group(line: str, name: str) -> None:
+    title = "API Governance | Acme API Platform"
+
+    text = f"# Close the API governance gap\n\n{USERS}\n\n{line}"
+    assert [item.split(": ")[1] for item in group_of(title, name, text)] == [line]
+
+
+def test_field_needs_the_people_or_companies_in_it() -> None:
+    title = "Professional Services | Acme Scheduling"
+    line = "Trusted by professional services firms."
+
+    assert group_of(title, "Professional Services") == []
+    assert group_of(title, "Professional Services", line) == [
+        f"Professional services firms: {line}"
+    ]
+
+
+def test_folder_of_industries_vouches_for_its_pages() -> None:
+    title = "Higher Education | Acme"
+
+    assert group_of(title, "Higher Education", path="industries/education") != []
+    assert group_of(title, "Higher Education", path="solutions/education") == []
+
+
+@pytest.mark.parametrize(
+    ("quote", "name"),
+    [
+        ("Build clinical tools and health data platforms", "healthcare companies"),
+        ("Create personalized digital experiences that convert", "digital experience marketers"),
+        ("Build operational apps in days, not months", "operations teams"),
+    ],
+)
+def test_similar_words_do_not_name_a_group_on_any_page(quote: str, name: str) -> None:
+    names, reason = audience_of(quote, name)
+
+    assert names == [] and "does not name this group" in reason

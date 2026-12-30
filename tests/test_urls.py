@@ -9,6 +9,8 @@ from app.urls import (
     brand_name,
     brand_pattern,
     homepage_url,
+    is_audience_page,
+    is_industry_page,
     is_excluded,
     is_in_scope,
     normalize_url,
@@ -304,3 +306,62 @@ def test_links_without_a_hint_are_not_visited(path: str, text: str) -> None:
 )
 def test_some_pages_are_excluded_whoever_links_to_them(url: str, excluded: bool) -> None:
     assert is_excluded(url, "acme.com") is excluded
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/solutions/startups",
+        "/solutions/insurance-agents",
+        "/industries/healthcare",
+        "/for/marketplaces",
+        "/for-real-estate-agents",
+        "/en-us/solutions/agencies/",
+        # The address does not tell features from customers. What the page says does.
+        "/solutions/ai-agents",
+        "/solutions/fraud-detection",
+    ],
+)
+def test_pages_for_one_group_of_customers_are_recognised(path: str) -> None:
+    assert is_audience_page(f"https://acme.com{path}", "acme.com")
+    assert is_audience_page(f"https://www.acme.com{path}", "acme.com")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://acme.com/",
+        "https://acme.com/solutions",
+        "https://acme.com/pricing",
+        "https://acme.com/about/for-investors",
+        "https://acme.com/blog/solutions/startups",
+        "https://acme.com/solutions/startups/jane-doe",
+        "https://acme.com/formats",
+        "https://acme.com/forum",
+        "https://acme.com/solutions/switch-from-globex",
+        "https://acme.com/solutions/globex-alternative",
+        "https://acme.com/solutions/acme-vs-globex",
+        "https://acme.com/solutions/partners",
+        "https://acme.com/solutions/global-alliances",
+        "https://acme.com/for-affiliates",
+        "https://acme.com/solutions/startups?page=2",
+        "https://docs.acme.com/solutions/startups",
+        "https://globex.com/solutions/startups",
+    ],
+)
+def test_other_pages_are_not_taken_for_those_of_a_group(url: str) -> None:
+    assert not is_audience_page(url, "acme.com")
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/industries/fashion", True),
+        ("/en/industry/retail", True),
+        ("/solutions/fashion", False),
+        ("/industries", False),
+        ("/", False),
+    ],
+)
+def test_website_can_call_a_subject_an_industry(path: str, expected: bool) -> None:
+    assert is_industry_page(f"https://acme.com{path}") is expected

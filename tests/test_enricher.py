@@ -14,8 +14,14 @@ from app import enricher, llm
 from app.config import Settings
 from app.enricher import CompanyResult, enrich_companies
 from app.llm import OllamaClient
-from app.prompt import NOT_A_LEADER
-from app.schemas import CompanyDocument, CompanyProfile, ProcessingStatus, SectionStatus
+from app.prompt import NO_GROUP, NOT_A_LEADER
+from app.schemas import (
+    CompanyDocument,
+    CompanyProfile,
+    PageDocument,
+    ProcessingStatus,
+    SectionStatus,
+)
 
 FOUND, NOT_FOUND, FAILED = SectionStatus.FOUND, SectionStatus.NOT_FOUND, SectionStatus.FAILED
 
@@ -553,6 +559,290 @@ def test_failed_request_about_found_leaders_keeps_the_profile(reply: Any) -> Non
     assert [member.name for member in result.profile.leadership.data] == ["Jane Doe"]
     assert result.metrics.candidates.left_out == ["leadership: John Roe, CTO"]
     assert result.metrics.extraction_succeeded and result.metrics.error is None
+
+
+# --- Pages for one group of customers each -----------------------------------
+
+
+def group_page(title: str, name: str, **fields: Any) -> PageDocument:
+    text = f"# {title}\n\nEverything in one place."
+    url = f"https://acme.com/solutions/{name}"
+    return make_page(text, url, title=title, relevance=50, for_audience=True, **fields)
+
+
+def only_group(segment: str, quote: str, source_id: str = "S2") -> dict[str, Any]:
+    lists = ("company_overview", "contact_points", "leadership")
+    claim = {"source_id": source_id, "quote": quote, "segment": segment}
+    return {**dict.fromkeys(lists, []), "target_audience": [claim]}
+
+
+def segments(result: Any) -> list[str]:
+    return [item.segment for item in result.profile.target_audience.data]
+
+
+def test_audience_pages_are_asked_about_one_at_a_time() -> None:
+    customer = {"https://www.linkedin.com/in/miawong": "Mia Wong, a customer"}
+    pages = [
+        group_page("Acme for Banks", "banks", profiles=customer),
+        group_page("Acme for Hotels", "hotels"),
+    ]
+    alone = FakeOllama(answer())
+    server = FakeOllama(
+        answer(),
+        only_group("Banks", "Acme for Banks"),
+        only_group("Hotels", "Acme for Hotels", "S3"),
+    )
+
+    [before] = enrich(alone, make_company(ABOUT_PAGE))
+    [after] = enrich(server, make_company(ABOUT_PAGE, *pages))
+
+    # The first request is the same as without these pages, so the rest cannot get worse.
+    assert server.requests[0] == alone.requests[0]
+    assert len(server.requests) == 3
+    assert "Banks" in request_text(server, 1) and "Hotels" not in request_text(server, 1)
+    assert "Hotels" in request_text(server, 2) and "Banks" not in request_text(server, 2)
+    assert segments(after) == [*segments(before), "Banks", "Hotels"]
+    old, new = before.profile, after.profile
+    assert new.company_overview == old.company_overview
+    assert new.contact_points == old.contact_points and new.leadership == old.leadership
+    evidence = new.target_audience.data[-1].evidence
+    assert [(item.source_url, item.quote) for item in evidence] == [
+        (pages[1].source_url, "Acme for Hotels")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("title", "segment"),
+    [
+        ("Acme for Startups", "Startups"),
+        ("Acme for Insurance Agents", "Insurance Agents"),
+        ("Acme for Healthcare", "Healthcare"),
+        ("Acme for Marketplaces", "Marketplaces"),
+    ],
+)
+def test_legitimate_audiences_are_added(title: str, segment: str) -> None:
+    server = FakeOllama(answer(), only_group(segment, title))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page(title, "x")))
+
+    assert segment.lower() in [name.lower() for name in segments(result)]
+
+
+@pytest.mark.parametrize("reply", [NO_GROUP, "None", " none. "])
+@pytest.mark.parametrize(
+    "title", ["Acme for AI Agents", "Real-time Fraud Detection", "Move to Acme"]
+)
+def test_page_that_is_for_no_group_adds_nothing(title: str, reply: str) -> None:
+    server = FakeOllama(answer(), only_group(reply, title))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page(title, "x")))
+
+    [before] = enrich(FakeOllama(answer()), make_company(ABOUT_PAGE))
+    assert len(server.requests) == 2 and segments(result) == segments(before)
+    assert result.metrics.claims.rejections == []
+
+
+def test_group_that_an_audience_page_does_not_name_is_rejected() -> None:
+    server = FakeOllama(answer(), only_group("Hospitals", "Acme for Banks"))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page("Acme for Banks", "banks")))
+
+    assert "Hospitals" not in segments(result)
+    assert [rejection.claim for rejection in result.metrics.claims.rejections] == ["Hospitals"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "requests"),
+    [
+        ("no JSON", 3),
+        ({"target_audience": "Banks"}, 3),
+        (httpx.Response(400), 3),
+        # These have to do with the server, not with the page, so nothing more is asked.
+        (httpx.Response(404, json={"error": "model not found"}), 2),
+        (httpx.ReadTimeout("slow"), 2),
+    ],
+)
+def test_failed_request_about_an_audience_page_keeps_the_profile(
+    failure: Any, requests: int
+) -> None:
+    pages = [group_page("Acme for Banks", "banks"), group_page("Acme for Hotels", "hotels")]
+    server = FakeOllama(answer(), failure, only_group("Hotels", "Acme for Hotels", "S3"))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, *pages))
+
+    assert len(server.requests) == requests
+    assert statuses(result.profile) == [FOUND] * 4
+    assert ("Hotels" in segments(result)) is (requests == 3)
+    assert "Banks" not in segments(result)
+    assert result.profile.crawl_metadata.processing_status is ProcessingStatus.COMPLETED
+    assert result.metrics.extraction_succeeded and result.metrics.error is None
+
+
+BANKS_URL = "https://acme.com/solutions/banks"
+
+
+@pytest.mark.parametrize(
+    ("pages", "failed_urls", "reply"),
+    [
+        ([], (BANKS_URL,), None),  # The page does not load.
+        ([group_page("Acme for Banks", "banks")], (), "no JSON"),
+        ([group_page("Acme for Banks", "banks")], (), httpx.ReadTimeout("slow")),
+        ([group_page("Acme for Banks", "banks")], (), httpx.ConnectError("refused")),
+        ([group_page("Acme for Banks", "banks")], (), only_group(NO_GROUP, "Acme for Banks")),
+    ],
+)
+def test_optional_page_that_fails_changes_neither_status_nor_confidence(
+    pages: list[PageDocument], failed_urls: tuple[str, ...], reply: Any
+) -> None:
+    [before] = enrich(FakeOllama(answer()), make_company(ABOUT_PAGE))
+    document = make_company(ABOUT_PAGE, *pages, failed_optional_urls=failed_urls)
+
+    [after] = enrich(FakeOllama(answer(), reply), document)
+
+    old, new = before.profile, after.profile
+    assert new.crawl_metadata.processing_status is ProcessingStatus.COMPLETED
+    assert new.confidence_score == old.confidence_score
+    assert new.confidence_basis == old.confidence_basis
+    # Nothing is hidden: the profile lists the page, and says that it was an extra.
+    crawl = new.crawl_metadata
+    assert [str(url) for url in crawl.optional_pages] == [BANKS_URL]
+    assert crawl.optional_pages[0] in crawl.pages_visited
+    assert (crawl.optional_pages[0] in crawl.successful_pages) is bool(pages)
+
+
+def test_failed_request_about_an_audience_page_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        enrich(
+            FakeOllama(answer(), "no JSON"),
+            make_company(ABOUT_PAGE, group_page("Acme for Banks", "banks")),
+        )
+
+    assert "audience_failed" in caplog.text and BANKS_URL in caplog.text
+
+
+def test_optional_pages_do_not_make_up_for_a_required_one_that_failed() -> None:
+    contact = ("https://acme.com/contact",)
+    groups = [group_page(f"Acme for {name}", name) for name in ("banks", "hotels", "schools")]
+    no_group = [only_group(NO_GROUP, page.title, f"S{n}") for n, page in enumerate(groups, 2)]
+    [alone] = enrich(FakeOllama(answer()), make_company(ABOUT_PAGE, failed_urls=contact))
+
+    [result] = enrich(
+        FakeOllama(answer(), *no_group), make_company(ABOUT_PAGE, *groups, failed_urls=contact)
+    )
+
+    profile = result.profile
+    assert profile.crawl_metadata.processing_status is ProcessingStatus.PARTIAL
+    assert profile.confidence_basis.crawl_coverage == 0.5
+    assert profile.confidence_score == alone.profile.confidence_score
+
+
+@pytest.mark.parametrize(
+    ("title", "segment"),
+    [
+        ("AI Agents | Acme Platform", "AI Agents"),
+        ("Real-time Fraud Detection | Acme", "Fraud Detection"),
+        ("Best Software for Strategic Alignment | Acme", "Strategic Alignment"),
+    ],
+)
+def test_feature_that_the_model_calls_a_group_is_not_added(title: str, segment: str) -> None:
+    server = FakeOllama(answer(), only_group(segment, title))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page(title, "x")))
+
+    [before] = enrich(FakeOllama(answer()), make_company(ABOUT_PAGE))
+    assert segments(result) == segments(before)
+    assert [rejection.claim for rejection in result.metrics.claims.rejections] == [segment]
+
+
+FEATURE = "Real-time Fraud Detection | Acme"
+WRONG_GROUP = {  # The required page does not mention hospitals.
+    "source_id": "S1",
+    "quote": "a scheduling platform for dental clinics",
+    "segment": "hospitals",
+}
+
+
+def with_wrong_group() -> dict[str, Any]:
+    return answer(target_audience=[*answer()["target_audience"], WRONG_GROUP])
+
+
+@pytest.mark.parametrize("main_answer", [answer(), with_wrong_group()])
+def test_rejected_claim_about_an_optional_page_does_not_lower_the_confidence(
+    main_answer: dict[str, Any],
+) -> None:
+    [before] = enrich(FakeOllama(main_answer), make_company(ABOUT_PAGE))
+    pages = [group_page(FEATURE, "fraud"), group_page("Load Balancing | Acme Cloud", "load")]
+    server = FakeOllama(
+        main_answer,
+        only_group("Fraud Detection", FEATURE),
+        only_group("Load Balancing", "Load Balancing | Acme Cloud", "S3"),
+    )
+
+    [after] = enrich(server, make_company(ABOUT_PAGE, *pages))
+
+    assert after.profile.confidence_basis.validation_pass_rate == (
+        before.profile.confidence_basis.validation_pass_rate
+    )
+    assert after.profile.confidence_score == before.profile.confidence_score
+    # Nothing is hidden: the metrics have both claims, and say that they are about extras.
+    old, new = before.metrics.claims, after.metrics.claims
+    assert (new.claims, new.rejected) == (old.claims + 2, old.rejected + 2)
+    assert (old.rejected_optional, new.rejected_optional) == (0, 2)
+    assert [r.claim for r in new.rejections][-2:] == ["Fraud Detection", "Load Balancing"]
+
+
+def test_rejected_claim_about_a_required_page_still_lowers_the_pass_rate() -> None:
+    page = group_page(FEATURE, "fraud")
+    [good] = enrich(FakeOllama(answer()), make_company(ABOUT_PAGE))
+    optional = only_group("Fraud Detection", FEATURE)
+
+    [bad] = enrich(FakeOllama(with_wrong_group(), optional), make_company(ABOUT_PAGE, page))
+
+    assert good.profile.confidence_basis.validation_pass_rate == 1.0
+    assert bad.profile.confidence_basis.validation_pass_rate == 0.83
+    assert bad.profile.confidence_score < good.profile.confidence_score
+    assert bad.metrics.claims.rejected_optional == 1
+
+
+def test_claim_rejected_on_a_required_page_too_is_not_excused() -> None:
+    [alone] = enrich(FakeOllama(with_wrong_group()), make_company(ABOUT_PAGE))
+    server = FakeOllama(with_wrong_group(), only_group("hospitals", FEATURE))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page(FEATURE, "fraud")))
+
+    assert result.metrics.claims.rejected_optional == 0
+    assert result.profile.confidence_basis.validation_pass_rate == 0.83
+    assert result.profile.confidence_score == alone.profile.confidence_score
+
+
+def test_evidence_coverage_still_counts_rejected_claims_about_optional_pages() -> None:
+    invented = WRONG_GROUP | {"quote": "Acme is trusted by many hospitals"}
+    main_answer = answer(target_audience=[*answer()["target_audience"], invented])
+    [before] = enrich(FakeOllama(main_answer), make_company(ABOUT_PAGE))
+    server = FakeOllama(main_answer, only_group("Fraud Detection", FEATURE))
+
+    [after] = enrich(server, make_company(ABOUT_PAGE, group_page(FEATURE, "fraud")))
+
+    old, new = before.profile.confidence_basis, after.profile.confidence_basis
+    assert (old.evidence_coverage, new.evidence_coverage) == (0.83, 0.86)  # 5 of 6, 6 of 7
+    assert old.validation_pass_rate == new.validation_pass_rate == 0.83
+
+
+def test_accepted_claim_about_an_optional_page_counts_like_any_other() -> None:
+    server = FakeOllama(with_wrong_group(), only_group("Banks", "Acme for Banks"))
+
+    [result] = enrich(server, make_company(ABOUT_PAGE, group_page("Acme for Banks", "banks")))
+
+    claims, basis = result.metrics.claims, result.profile.confidence_basis
+    assert (claims.claims, claims.supported, claims.rejected_optional) == (7, 6, 0)
+    assert basis.model_dump() == {
+        "evidence_coverage": 1.0,
+        "validation_pass_rate": 0.86,  # 6 of 7
+        "field_coverage": 1.0,
+        "source_coverage": 1.0,
+        "crawl_coverage": 1.0,
+        "candidate_coverage": 1.0,
+    }
 
 
 # --- Failures ----------------------------------------------------------------

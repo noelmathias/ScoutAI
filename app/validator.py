@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import chain
 from typing import TypeVar
+from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
@@ -26,7 +27,15 @@ from app.contacts import judge_address
 from app.highlights import OWN_STAFF, PAPERWORK, is_customer_story
 from app.leadership import NotConfirmed, find_statement
 from app.leads import find_profile
-from app.pagetext import ADDRESSES_READER, PageText, Source, plain, sentences, words_pattern
+from app.pagetext import (
+    ADDRESSES_READER,
+    WORD,
+    PageText,
+    Source,
+    plain,
+    sentences,
+    words_pattern,
+)
 from app.passages import EMAIL, fingerprint
 from app.schemas import (
     AudienceClaim,
@@ -51,14 +60,25 @@ from app.schemas import (
     SentenceClaim,
     TeamMember,
 )
-from app.segments import classify_segment, group_key, is_thing, only_describes, tidy_name
-from app.urls import brand_pattern, site_domain
+from app.segments import (
+    classify_segment,
+    group_key,
+    is_industry,
+    is_software_agent,
+    is_thing,
+    names_people,
+    only_describes,
+    other_number,
+    tidy_name,
+    without_praise,
+    words_of,
+)
+from app.urls import brand_pattern, is_industry_page, site_domain
 
 MIN_QUOTE_WORDS = 3
 MIN_MOVED_QUOTE_WORDS = 5  # Shorter ones may be on another page by coincidence.
 MAX_QUOTE_CHARS = 500
-MIN_SEGMENT_SUPPORT = 0.6  # Share of an audience segment's words that its quotation has.
-MIN_SENTENCE_SUPPORT = 0.5  # The same for an overview sentence, which may paraphrase.
+MIN_SENTENCE_SUPPORT = 0.5  # Share of an overview sentence's words that its quotation has.
 MAX_SEGMENT_EVIDENCE = 3
 MIN_FOUND_SUPPORT = 0.75  # The same for a quotation that the program had to look for.
 
@@ -86,6 +106,7 @@ class CheckedClaim:
     is_supported: bool = False
     is_verified: bool = False  # The quotation is on the cited page.
     is_corrected: bool = False  # It is on another page than the cited one.
+    is_optional: bool = False  # It is about an extra page, made for one group of customers.
 
 
 @dataclass(slots=True)
@@ -118,6 +139,14 @@ class ValidationReport:
     @property
     def sources_corrected(self) -> int:
         return sum(any(c.is_corrected for c in same) for same in self._distinct_claims())
+
+    @property
+    def rejected_optional(self) -> int:
+        """Count the rejected claims that no required page led to."""
+        return sum(
+            not same[0].is_supported and all(c.is_optional for c in same)
+            for same in self._distinct_claims()
+        )
 
     def _distinct_claims(self) -> list[list[CheckedClaim]]:
         """Put repeated claims together.
@@ -178,6 +207,7 @@ class _Validator:
     def __init__(self, document: CompanyDocument, sources: Sequence[Source]) -> None:
         self._document = document
         self._pages = {source.id: PageText(source) for source in sources}
+        self._audience_pages = {source.id for source in sources if source.page.for_audience}
         self._domain = site_domain(str(document.website_url))
         self._brand = brand_pattern(self._domain)
         self._report = ValidationReport(
@@ -238,6 +268,7 @@ class _Validator:
                     is_supported=problem is None,
                     is_verified=page is not None and page.id == claim.source_id,
                     is_corrected=page is not None and page.id != claim.source_id,
+                    is_optional=claim.source_id in self._audience_pages,
                 )
             )
         return facts
@@ -345,13 +376,14 @@ class _Validator:
     def _segment(self, claim: AudienceClaim, page: PageText, quote: str) -> AudienceSegment:
         """Check that the quotation itself names the group."""
         segment = plain(claim.segment)
-        stems = _key_stems(segment)
-        if not stems:
+        if not _key_stems(segment):
             raise NotConfirmed("too general to be a segment")
         if is_thing(segment):
             raise NotConfirmed("this is a thing, not a group of customers")
+        if page.id in self._audience_pages:
+            return self._dedicated_segment(segment, page, quote)
         reason = None
-        if _support(stems, quote) < MIN_SEGMENT_SUPPORT:
+        if not _says_all_of(segment, quote):
             reason = "the quotation does not name this group"
         elif page.is_testimonial(quote):
             reason = "the quotation is a testimonial, not the company's own words"
@@ -373,6 +405,50 @@ class _Validator:
             kind=classify_segment(name, [item.quote for item in evidence]),
             evidence=evidence,
         )
+
+    def _dedicated_segment(self, segment: str, page: PageText, quote: str) -> AudienceSegment:
+        """Check the group of a page that seems to be made for a single one.
+
+        The page can just as well be about a feature, and the LLM then names that instead.
+        So the page must say that the group uses the product or that it is made for it, in
+        words that stand for people or organisations. Any line that does is the evidence.
+        "Trusted by 50 million developers" tells who uses the product, on whatever page it
+        stands, so it only counts on a page that is about that group.
+        """
+        segment = without_praise(segment)
+        # "Acme for Agents": the page tells which kind of agents.
+        about_software = segment.lower() == "agents" and any(
+            is_software_agent(match) for match in re.findall(r"\w+ agents", " ".join(page.texts))
+        )
+        if about_software or is_software_agent(segment):
+            raise NotConfirmed("this is software, not a group of customers")
+        lines = [quote, *page.texts[1:], *page.headings()]
+        lines += [sentence for text in page.statements() for sentence in sentences(text)]
+        main_heading = next((block.text for block in page.blocks if block.level == 1), "")
+        subject = f"{urlsplit(str(page.url)).path} {page.title} {main_heading}"
+        is_the_subject = _says_all_of(segment, subject)
+        patterns = _customer_patterns(segment, self._brand)
+        if is_industry_page(str(page.url)):  # The website itself calls it an industry.
+            patterns.append(re.compile(rf"\b(?P<group>{_name_pattern(segment)})\b", re.IGNORECASE))
+        for pattern in patterns:
+            for line in dict.fromkeys(lines):
+                if (
+                    (match := pattern.search(line))
+                    and (is_the_subject or not _WHO_USES_IT.search(line[: match.start("group")]))
+                    and MIN_QUOTE_WORDS <= len(re.findall(r"\w+", line))
+                    and len(line) <= MAX_QUOTE_CHARS
+                    and not page.is_testimonial(line)
+                    and not OWN_STAFF.search(line)
+                    and not PAPERWORK.search(line)
+                    and not is_customer_story(line, self._brand)
+                ):
+                    name = tidy_name(match["group"])
+                    return AudienceSegment(
+                        segment=name,
+                        kind=classify_segment(name, [line]),
+                        evidence=[Evidence(source_url=page.url, quote=line)],
+                    )
+        raise NotConfirmed("the page does not name this as a group of customers")
 
     @cached_property
     def _groups(self) -> list[Group]:
@@ -629,7 +705,7 @@ def _as_one(kept: AudienceSegment, others: Iterable[AudienceSegment]) -> Audienc
         is_known = any(
             new.source_url == old.source_url and new.quote in old.quote for old in evidence
         )
-        if not is_known and _support(_key_stems(kept.segment), new.quote) >= MIN_SEGMENT_SUPPORT:
+        if not is_known and _says_all_of(kept.segment, new.quote):
             evidence.append(new)
     return kept.model_copy(update={"evidence": evidence[:MAX_SEGMENT_EVIDENCE]})
 
@@ -684,6 +760,73 @@ def _support(stems: set[str], quote: str) -> float:
     return len(stems & _stems(quote)) / len(stems) if stems else 0.0
 
 
+def _says_all_of(segment: str, quote: str) -> bool:
+    """Tell whether a quotation has every word that says who the group is."""
+    general = {word for word in words_of(segment) if not _key_stems(word)}
+    return words_of(segment) - general <= words_of(quote)
+
+
+_USED_BY = r"(?:used|trusted|loved|chosen) by"
+_HELPS = r"(?:for|helps?|enables?|empowers?|gives?|lets?|allows?)"
+_MADE_FOR = rf"(?:{_USED_BY}|{_HELPS})"
+# What stands before a group that is only said to use the product, or that is counted:
+# "trusted by startups and", "over 50 million".
+_WHO_USES_IT = re.compile(
+    rf"\b{_USED_BY}\s+(?:(?!{_HELPS}\b)\S+\s+)*$"
+    r"|\b(?:\d[\d.,]*(?:k|m|bn?)?\+?|hundreds|thousands|millions|billions)\s+"
+    r"(?:(?:thousand|million|billion|of|\w+ and)\s+)*$",
+    re.IGNORECASE,
+)
+_GROUPS = (
+    r"(?:teams|companies|businesses|organi[sz]ations|firms|providers|professionals|departments"
+    r"|institutions|customers|leaders|managers)"
+)
+# Up to four words, so that "for creative teams and design teams" names both.
+_OTHERS = r"(?:(?!(?:to|that|which|from|with)\b)[\w'’&/-]+,?\s+){0,4}?"
+# "For enterprise plan queries" is not about enterprises.
+_END = (
+    r"(?=\s*(?:$|[|.,;:!?)–—]|(?:and|or|who|that|to|with|in|of|on|at|across|everywhere|choose|use"
+    r"|trust|rely)\b))"
+)
+
+
+def _name_pattern(segment: str) -> str:
+    """Match a name in the singular and the plural."""
+    *before, last = WORD.findall(segment)
+    forms = "|".join(re.escape(form) for form in (last, other_number(last)))
+    return r"[\s-]+".join([*map(re.escape, before), f"(?:{forms})"])
+
+
+def _customer_patterns(segment: str, brand: str) -> list[re.Pattern[str]]:
+    """Return what a line must look like to name a segment as customers, the clearest first."""
+    *before, last = WORD.findall(segment)
+    name = _name_pattern(segment)
+    if names_people(segment):
+        # In "gives teams enterprise hosting", the singular describes a thing.
+        plural = last if words_of(last) != {last.lower()} else other_number(last)
+        many = r"[\s-]+".join(map(re.escape, [*before, plural]))
+        patterns = [
+            rf"\b{_MADE_FOR}\s+{_OTHERS}(?P<group>{name}){_END}",
+            rf"\b(?P<group>{name})\s+(?:who|choose|use|rely on|trust|love|prefer)\b",
+            rf"\b(?:gives?|lets?|helps?|empowers?|enables?)\s+{_OTHERS}(?P<group>{many})\s",
+            rf"\b{_MADE_FOR}\s+{_OTHERS}(?P<group>{many})\s+\w+ing\b",
+        ]
+    else:
+        # A field, such as "financial services", needs the people or companies in it.
+        members = rf"(?P<group>{name}(?:\s+\w+)?\s+{_GROUPS})"
+        patterns = [
+            rf"\b{_MADE_FOR}\s+{_OTHERS}{members}\b",
+            rf"\b{members}\s+(?:who|choose|use|rely on|trust|love|prefer)\b",
+        ]
+        if is_industry(segment):
+            patterns.append(rf"\bfor\s+(?P<group>{name}){_END}")
+        if words_of(last) != {last.lower()}:  # "Acme for Marketplaces"
+            patterns.append(rf"^(?:{brand})(?: is)? for (?P<group>{name}){_END}")
+    if names_people(segment) or is_industry(segment):
+        patterns.append(rf"^(?P<group>{name}) solutions\b")  # "Product leader solutions"
+    return [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
+
+
 def _distinct(items: Iterable[F], key: Callable[[F], Hashable]) -> list[F]:
     """Keep the first of the items that have the same key."""
     first: dict[Hashable, F] = {}
@@ -729,9 +872,10 @@ def score_confidence(
       that is not on the website counts half, a failed one nothing.
     * ``evidence_coverage`` is the share of claims whose quotation is on the cited page.
     * ``validation_pass_rate`` is the share of claims that passed every check. In both, a
-      claim that the LLM repeats counts once.
+      claim that the LLM repeats counts once. Rejected claims about optional pages are
+      left out of the pass rate: such a page can turn out to be about no group at all.
     * ``source_coverage`` is the number of pages cited, out of three.
-    * ``crawl_coverage`` is the share of visited pages that loaded.
+    * ``crawl_coverage`` is the share of visited pages that loaded, without optional ones.
 
     * ``candidate_coverage`` is the share of the people and user groups that the program
       recognised on the pages, and that the profile has. See ``app.candidates``. If it
@@ -755,13 +899,15 @@ def score_confidence(
 
     basis = ConfidenceBasis(
         evidence_coverage=share(report.quotations_verified + report.added_by_program, claims),
-        validation_pass_rate=share(report.claims_supported + report.added_by_program, claims),
+        validation_pass_rate=share(
+            report.claims_supported + report.added_by_program, claims - report.rejected_optional
+        ),
         field_coverage=round(
             sum(SECTION_WEIGHTS[name] * STATUS_VALUES[status] for name, status in statuses.items()),
             2,
         ),
         source_coverage=share(len(cited), min(ENOUGH_SOURCES, readable_pages)),
-        crawl_coverage=share(len(crawl.successful_pages), len(crawl.pages_visited)),
+        crawl_coverage=share(*crawl.required_pages),
         candidate_coverage=candidate_coverage,
     )
     return calculate_score(basis) if confirmed else 0.0, basis

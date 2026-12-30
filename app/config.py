@@ -127,6 +127,12 @@ class Settings(BaseSettings):
     max_search_pages_per_company: int = Field(
         default=3, ge=0, le=20, description="Pages found by a search, besides those above."
     )
+    max_audience_pages_per_company: int = Field(
+        default=8,
+        ge=0,
+        le=20,
+        description="Pages for one group of customers each, besides those above.",
+    )
     search_timeout_seconds: int = Field(
         default=20, ge=1, le=120, description="Limit for one attempt at a search."
     )

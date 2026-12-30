@@ -59,6 +59,7 @@ def test_environment_overrides_env_file(
         ("MAX_NAVIGATION_STEPS", "0"),
         ("MAX_NAVIGATION_SECONDS", "0"),
         ("MAX_SEARCHES_PER_COMPANY", "-1"),
+        ("MAX_AUDIENCE_PAGES_PER_COMPANY", "21"),
         ("SEARCH_TIMEOUT_SECONDS", "0"),
         ("LOG_LEVEL", "LOUD"),
     ],

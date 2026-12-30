@@ -49,7 +49,10 @@ def make_page(text: str, url: str = HOME, **fields: Any) -> PageDocument:
 
 
 def make_company(
-    *pages: PageDocument, url: str = HOME, failed_urls: tuple[str, ...] = ()
+    *pages: PageDocument,
+    url: str = HOME,
+    failed_urls: tuple[str, ...] = (),
+    failed_optional_urls: tuple[str, ...] = (),
 ) -> CompanyDocument:
     loaded = [page.source_url for page in pages]
     status = "failed" if not loaded else "partial" if failed_urls else "completed"
@@ -57,11 +60,15 @@ def make_company(
         website_url=url,
         crawl_metadata=CrawlMetadata(
             processing_status=status,
-            pages_visited=[*loaded, *failed_urls],
+            pages_visited=[*loaded, *failed_urls, *failed_optional_urls],
             successful_pages=loaded,
+            optional_pages=[
+                *(page.source_url for page in pages if page.for_audience),
+                *failed_optional_urls,
+            ],
         ),
         pages=list(pages),
-        emails=[m for page in pages if not page.found_by_search for m in page.emails],
+        emails=[m for page in pages if not page.is_extra for m in page.emails],
         linkedin_profiles=[mention for page in pages for mention in page.linkedin_profiles],
         stats=ContentStats(
             html_chars=0,

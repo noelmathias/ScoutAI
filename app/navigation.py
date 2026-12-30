@@ -12,6 +12,10 @@ team pages come first, and then those that name the most founders and chief offi
 are still missing. Of equals, articles come before events, where most people work for other
 companies.
 
+Last of all come the pages that a website has for single groups of customers, such as
+"/solutions/healthcare", if the other pages name few groups. They have a budget of their own as
+well.
+
 Nothing is done twice, and every step uses up a link, a query or a budget. The loop
 therefore always ends.
 """
@@ -35,10 +39,12 @@ from app.schemas import (
     SearchSource,
     StopReason,
 )
+from app.segments import classify_segment
 from app.urls import (
     NEWS_INDEX,
     Relevance,
     brand_pattern,
+    is_audience_page,
     is_excluded,
     is_in_scope,
     normalize_url,
@@ -50,6 +56,7 @@ from app.urls import (
 REPEAT_CATEGORY_PENALTY = 15  # Per page already chosen from the category, for variety.
 COVERED_PENALTY = 40  # For pages about something that has already been found.
 FOUND_SCORE = 80  # The relevance of a page that a search has found.
+AUDIENCE_SCORE = 50  # The relevance of a page for one group of customers.
 MAX_NEXT_PAGES = 2  # After the first page of a list.
 MAX_LEADS = 3  # People from search results whom the program looks for on the website.
 
@@ -86,6 +93,8 @@ class Frontier:
         self._waiting: dict[str, tuple[str, Relevance]] = {}
         self._found: dict[str, FoundPage] = {}  # By a search.
         self._from_search: set[str] = set()
+        self._for_audience: dict[str, tuple[str, bool]] = {}  # With "names a known group".
+        self._chosen_for_audience: set[str] = set()
         self._done: set[str] = set()
         self._chosen: Counter[str] = Counter()
         self._scores: dict[str, int] = {}
@@ -93,7 +102,11 @@ class Frontier:
         self._lists: dict[str, tuple[Relevance, int]] = {}
 
     def add(self, links: Iterable[Link]) -> int:
-        """Queue the relevant in-scope links that are new, and return their number."""
+        """Queue the relevant in-scope links that are new, and return their number.
+
+        Pages for one group of customers are kept as well, but only counted if they are of use
+        as ordinary links.
+        """
         before = len(self._waiting)
         for link in links:
             url = normalize_url(link.url)
@@ -105,7 +118,13 @@ class Frontier:
                 url, link.text, self._domain
             )
             key = page_key(url)
-            if key in self._done or relevance is None:
+            if key in self._done:
+                continue
+            if is_audience_page(url, self._domain):
+                label = url.rsplit("/", 1)[1].removeprefix("for-").replace("-", " ")
+                is_known_group = classify_segment(label, [label]) is not None
+                self._for_audience.setdefault(key, (url, is_known_group))
+            if relevance is None:
                 continue
             known = self._waiting.get(key)
             if known is None or relevance.score > known[1].score:
@@ -155,6 +174,7 @@ class Frontier:
         self._done.add(key)
         self._waiting.pop(key, None)
         self._found.pop(key, None)
+        self._for_audience.pop(key, None)
 
     def best_found(self, known: Iterable[str]) -> tuple[FoundPage, list[str]] | None:
         """Return the best page that a search has found, and the new leaders its result names.
@@ -184,6 +204,27 @@ class Frontier:
         self._scores[url] = FOUND_SCORE
         self._from_search.add(url)
         return url
+
+    def has_audience_page(self) -> bool:
+        return bool(self._for_audience)
+
+    def pop_audience_page(self) -> str | None:
+        """Hand out a page for one group of customers.
+
+        Those whose address names a kind of customer come first. The others can be about
+        anything, and stay in the order of the website's menu.
+        """
+        if not self._for_audience:
+            return None
+        url, _ = max(self._for_audience.values(), key=lambda item: item[1])  # First of equals.
+        self.mark_done(url)
+        self._scores[url] = AUDIENCE_SCORE
+        self._chosen_for_audience.add(url)
+        return url
+
+    def is_for_audience(self, url: str) -> bool:
+        """Tell whether a page was handed out to learn about one group of customers."""
+        return url in self._chosen_for_audience
 
     def is_from_search(self, url: str) -> bool:
         """Tell whether a page was handed out because a search had found it."""
@@ -259,6 +300,7 @@ class NavigationState:
     steps: int = 0
     pages_requested: int = 0
     found_pages_requested: int = 0  # Those of them that a search has found.
+    audience_pages_requested: int = 0  # Those of them for one group of customers.
 
     def log(self, stop_reason: StopReason) -> NavigationLog:
         return NavigationLog(
@@ -280,6 +322,7 @@ class Visit:
     reason: str
     indexes: bool = False
     found: bool = False  # A page that a search has found, instead of a link.
+    audience: bool = False  # Pages for one group of customers each.
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,6 +337,14 @@ class Stop:
     reason: StopReason
 
 
+# After these, no page of any kind is visited.
+_FINAL_REASONS = {
+    StopReason.REQUIREMENTS_MET,
+    StopReason.STEP_BUDGET,
+    StopReason.TIME_BUDGET,
+}
+
+
 class Planner:
     """Chooses the next step for one company, within its budgets."""
 
@@ -301,6 +352,23 @@ class Planner:
         self._settings = settings
 
     def next_step(self, state: NavigationState, elapsed_seconds: float) -> Visit | Search | Stop:
+        step = self._main_step(state, elapsed_seconds)
+        limits = self._settings
+        if (
+            isinstance(step, Stop)
+            and step.reason not in _FINAL_REASONS
+            and InformationNeed.TARGET_AUDIENCE in state.missing
+            and state.frontier.has_audience_page()
+            and (left := limits.max_audience_pages_per_company - state.audience_pages_requested) > 0
+        ):
+            size = min(left, limits.max_concurrent_pages)
+            return Visit(size, "each page may be for a group of customers", audience=True)
+        return step
+
+    def _main_step(
+        self, state: NavigationState, elapsed_seconds: float
+    ) -> Visit | Search | Stop:
+        """Choose among everything but the pages for single groups of customers."""
         limits = self._settings
         if not state.missing:
             return Stop(StopReason.REQUIREMENTS_MET)
@@ -309,7 +377,9 @@ class Planner:
         if elapsed_seconds >= limits.max_navigation_seconds:
             return Stop(StopReason.TIME_BUDGET)
 
-        links_requested = state.pages_requested - state.found_pages_requested
+        links_requested = (
+            state.pages_requested - state.found_pages_requested - state.audience_pages_requested
+        )
         pages_left = limits.max_pages_per_domain - links_requested
         if pages_left > 0 and state.frontier.best(state.missing):
             reason = f"best links for {', '.join(state.missing)}"

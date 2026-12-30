@@ -61,6 +61,7 @@ class _Claims(BaseModel):
     claims: Count
     supported: Count
     rejected: Count
+    rejected_optional: Count = 0
     quotations_verified: Count
     added_by_program: Count
 
@@ -78,18 +79,24 @@ class _Claims(BaseModel):
                 f"supported ({self.supported}) and rejected ({self.rejected}) do not add up to "
                 f"claims ({self.claims})"
             )
+        if self.rejected_optional > self.rejected:
+            return (
+                f"rejected_optional is {self.rejected_optional}, but rejected is only "
+                f"{self.rejected}"
+            )
         return None
 
     def fit(self, basis: ConfidenceBasis) -> bool:
         """Tell whether the rates that the profile publishes follow from these counts."""
         total = self.claims + self.added_by_program
 
-        def follows(part: int, published: float) -> bool:
-            rate = (part + self.added_by_program) / total if total else 0.0
+        def follows(part: int, whole: int, published: float) -> bool:
+            rate = (part + self.added_by_program) / whole if whole else 0.0
             return abs(rate - published) <= 0.005 + 1e-9  # Published with two digits.
 
-        return follows(self.supported, basis.validation_pass_rate) and follows(
-            self.quotations_verified, basis.evidence_coverage
+        judged = total - self.rejected_optional  # Those do not lower the pass rate.
+        return follows(self.supported, judged, basis.validation_pass_rate) and follows(
+            self.quotations_verified, total, basis.evidence_coverage
         )
 
 

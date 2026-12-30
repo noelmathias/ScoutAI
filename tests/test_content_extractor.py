@@ -699,6 +699,42 @@ def test_pages_found_by_a_search_leave_the_others_as_they_are() -> None:
     assert "found_by_search" not in alone.model_dump_json()
 
 
+def test_audience_pages_leave_the_others_as_they_are() -> None:
+    website = [crawled(html(article(INTRO, FILLER * 9)), relevance=30), long_page(f"{HOME}b", 20)]
+    contact = f'{INTRO}</p><p>Write to <a href="mailto:events@acme.com">us</a>'
+    links = '<a href="https://www.linkedin.com/in/janedoe">Jane Doe, customer</a>'
+    group = crawled(
+        html(article(contact, f"Acme for banks. {links} {FILLER * 20}")),
+        f"{HOME}solutions/banks",
+        relevance=50,
+    ).model_copy(update={"for_audience": True})
+    limits = {"max_page_tokens": 500, "max_company_tokens": 1000}
+
+    alone, both = prepare(*website, **limits), prepare(group, *website, **limits)
+
+    assert both.pages[:-1] == alone.pages
+    assert both.emails == alone.emails == []
+    assert both.linkedin_profiles == alone.linkedin_profiles == []
+    assert both.pages[-1].for_audience and "Acme for banks" in both.pages[-1].text
+    assert "for_audience" not in alone.model_dump_json()
+
+
+def test_audience_pages_do_not_share_their_limit() -> None:
+    def group(name: str) -> PageResult:
+        words = " ".join(f"{name}{n} is a word of this page." for n in range(400))
+        page = crawled(html(article(INTRO, words)), f"{HOME}for/{name}", relevance=50)
+        return page.model_copy(update={"for_audience": True})
+
+    limits = {"max_page_tokens": 500, "max_company_tokens": 1000}
+    few, many = (
+        prepare(crawled(html(article(INTRO, FILLER))), *map(group, names), **limits)
+        for names in (["banks"], ["banks", "hotels", "schools", "cities"])
+    )
+
+    assert many.pages[1] == few.pages[1]
+    assert all(page.text for page in many.pages[1:])
+
+
 def test_headings_shared_by_passages_are_paid_for_once() -> None:
     topics = "".join(f"<h3>Topic {n}</h3><p>Detail {n}. {FILLER}</p>" for n in range(60))
     title = "Everything there is to know about scheduling appointments in small clinics"

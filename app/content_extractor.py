@@ -552,11 +552,12 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
     """Turn a finished crawl into compact documents, most relevant page first.
 
     The result holds no HTML, so the crawl can be discarded afterwards. Pages that only a
-    search has found come last and have limits of their own, so that they do not change what
-    is kept of the others.
+    search has found, and those for single groups of customers, come last and have limits of
+    their own, so that they do not change what is kept of the others. Each page for a group
+    has the limit for itself, because each is read on its own.
     """
     loaded = [page for page in crawl.pages if page.outcome is PageOutcome.SUCCESS]
-    loaded.sort(key=lambda page: (page.found_by_search, -page.relevance))
+    loaded.sort(key=lambda page: (page.for_audience, page.found_by_search, -page.relevance))
     contents = [read_page(page, settings.max_html_chars) for page in loaded]
 
     repeated = _remove_repeated_blocks(contents)
@@ -567,9 +568,9 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
     ]
     chosen = [
         passage
-        for is_found in (False, True)
+        for budget in dict.fromkeys(map(_budget, loaded))
         for passage in choose_passages(
-            [p for p in passages if contents[p.page].page.found_by_search is is_found],
+            [p for p in passages if _budget(contents[p.page].page) == budget],
             relevance=[content.page.relevance for content in contents],
             header_tokens=[_header_tokens(content) for content in contents],
             page_limit=settings.max_page_tokens,
@@ -588,11 +589,12 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
         crawl_metadata=crawl.metadata(),
         pages=pages,
         emails=_first_of_each(
-            (m for page in pages if not page.found_by_search for m in page.emails),
+            (m for page in pages if not page.is_extra for m in page.emails),
             lambda m: m.email,
         ),
         linkedin_profiles=_first_of_each(
-            (m for page in pages for m in page.linkedin_profiles), lambda m: m.url
+            (m for page in pages if not page.for_audience for m in page.linkedin_profiles),
+            lambda m: m.url,
         ),
         stats=_total_stats(pages),
         navigation=crawl.navigation,
@@ -610,6 +612,13 @@ def prepare_company(crawl: CrawlResult, settings: Settings) -> CompanyDocument:
         )
     )
     return document
+
+
+def _budget(page: PageResult) -> str:
+    """Name the limit that a page's text counts towards."""
+    if page.for_audience:
+        return str(page.url)
+    return "found by a search" if page.found_by_search else "website"
 
 
 def prepare_page(page: PageResult, settings: Settings) -> PageDocument:
@@ -711,6 +720,7 @@ def _build_document(
         ),
         warnings=notes,
         found_by_search=content.page.found_by_search,
+        for_audience=content.page.for_audience,
     )
 
 
