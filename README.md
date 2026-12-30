@@ -1094,7 +1094,7 @@ python -m pytest -m ollama                 # Real answers from qwen3.5:4b
 
 | Group | Tests | What is covered |
 | --- | --- | --- |
-| Offline suite (default) | 2,370 | Everything below, with simulated browser, websites, Ollama and SerpApi |
+| Offline suite (default) | 2,375 | Everything below, with simulated browser, websites, Ollama and SerpApi |
 | `integration` | 10 | 4 with a local site (late content, error pages, next pages, browser crash), 6 with live websites |
 | `ollama` | 8 | Answer format, repeatability, context errors, telling a company's people from everyone else |
 
