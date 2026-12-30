@@ -37,7 +37,6 @@ __pycache__/
 
 # Generated results. Only the sample output for reviewers is committed.
 output/*
-!output/.gitkeep
 !output/output.json
 *.log
 
