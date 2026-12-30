@@ -443,6 +443,10 @@ a contact, and no page says otherwise, for example in a warning about phishing. 
 looks like the company's, such as `acme-login.com` or `acme.io`, the page must also link to it.
 The output marks these addresses with `"domain": "third_party"` or `"similar"`.
 
+**Things are not an audience.** The LLM sometimes reports "APIs" or "rain and wind" as one. Names
+that clearly stand for things only are refused, such as "customer data" or "pricing plans". Names
+that could also be an industry are not, such as "payments", "hardware" or "consumer apps".
+
 **Audience segments have a `kind`** where the group's name leaves no doubt. It is set by fixed
 rules, not by the LLM, and only if the deciding words are in the quotation:
 
@@ -968,6 +972,10 @@ makes sure that it stays this way.
   unnoticed, and the confidence score cannot show it.
 - **The overview is free text.** The checks catch unknown names and numbers, and sentences
   that differ much from their quotation. They cannot prove that every nuance is right.
+- **Some things still pass as an audience,** if the LLM claims them and a page names them. The
+  program only refuses what is clearly a thing. It cannot tell whether "security and compliance"
+  means departments or features, does not know unusual things such as "snow and ice", product
+  names or abstract words such as "growth", and keeps "developers and APIs" for the developers.
 - **Only groups that the website names are accepted as audience.** A conclusion that a
   person would draw, such as "fintech companies" from a customer story, is rejected.
 - **Lists behind a button stay incomplete.** "Load more" and endless scrolling are not used,

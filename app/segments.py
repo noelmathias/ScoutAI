@@ -1,8 +1,12 @@
-"""Telling what kind of group a target segment is, and which segments are the same group.
+"""Telling things from customers, what kind of group a segment is, and which are the same.
 
 The rules only read the group's own name, and what decides its kind must be in a quotation.
 A name that does not settle the matter gets no kind: "individuals", "early teams" and
 "AI agents" are neither an industry, nor a type of company, nor a role.
+
+Something is only refused as a thing if its name leaves no doubt. "Payments" and "consumer
+apps" can be industries, so they are not refused. A wrong name is a smaller mistake than a
+lost audience.
 
 Two segments are only the same group if nothing in their names sets them apart. Naming a
 group twice is a smaller mistake than losing one.
@@ -54,6 +58,26 @@ _CUSTOMERS = frozenset("customer user client".split())
 _ARE_CUSTOMERS = frozenset(
     "startup scaleup enterprise smb sme nonprofit corporation company business developer".split()
 )
+
+# Never a customer, whatever stands before them: "public APIs", "customer data".
+_THINGS = frozenset(
+    # Technology
+    "api sdk cli endpoint webhook code codebase database data dataset server laptop cluster router"
+    " browser sensor connector compiler parser debugger adapter algorithm llm chatbot bot framework"
+    " plugin extension token vector error parameter header query"
+    # Parts of a product
+    " toolkit feature functionality integration dashboard workflow pipeline deployment calculator"
+    " tracker template file document report spreadsheet email message notification"
+    " conversation call page number order invoice transaction ticket price pricing plan"
+    " subscription appointment task scheduling monitoring reporting"
+    # Qualities
+    " reliability scalability scale speed performance productivity flexibility efficiency"
+    # Weather
+    " rain wind weather temperature humidity".split()
+)
+# Only things without a description: "consumer products" and "machine tools" are industries.
+_THINGS_ALONE = frozenset("product app application tool automation".split())
+_DEPARTMENTS = frozenset(["product", "data"])  # In the singular, and alone.
 
 _HEADS = _ROLES | _COMPANY_TYPES | _INDUSTRY_MEMBERS | _COMPANIES | _GROUPS_OF_PEOPLE
 _CONNECTING = r"(?:who|that|which|whose|with|without|in|at|of|from|for|across|on|to|using)"
@@ -125,6 +149,30 @@ def _kind_of(words: list[str]) -> tuple[SegmentKind | None, set[str]]:
         if traits := described & _TRAITS:
             return SegmentKind.COMPANY_TYPE, traits
     return None, set()
+
+
+def is_thing(segment: str) -> bool:
+    """Tell whether a name clearly stands for things only, and not for customers.
+
+    "API teams" and "developers and APIs" are not refused.
+    """
+    words = _DESCRIPTION.sub("", f"{segment.lower()} ").split()
+    for index, word in enumerate(words[1:], start=1):
+        if word.endswith("ing") and _singular(words[index - 1]) != words[index - 1]:
+            words = words[:index]  # "Hobbyists building APIs" are not APIs.
+            break
+    parts = re.split(r",|&|/|\band\b|\bor\b", " ".join(words))
+    names = [name for part in parts if (name := part.split())]
+    return bool(names) and all(map(_names_a_thing, names))
+
+
+def _names_a_thing(name: list[str]) -> bool:
+    described = [word for word in name if word not in _VAGUE]
+    if len(described) == 1 and described[0] in _DEPARTMENTS:
+        return False
+    head = _words(name[-1])[-1:]
+    is_alone = len(described) == 1
+    return not _THINGS.isdisjoint(head) or (is_alone and not _THINGS_ALONE.isdisjoint(head))
 
 
 def _own_name(segment: str) -> str:

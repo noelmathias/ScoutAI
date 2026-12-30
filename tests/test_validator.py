@@ -519,6 +519,115 @@ def test_different_segments_with_similar_words_are_all_kept() -> None:
     assert [s.segment.lower() for s in report.facts.target_audience] == names
 
 
+def audience_of(quote: str, name: str) -> tuple[list[str], str]:
+    """Return the accepted segments for one claim, and why any was rejected."""
+    claims = make_claims(target_audience=[segment(quote, name=name)])
+    report = validate(claims, make_company(make_page(f"{ABOUT_TEXT}\n\n{quote}")))
+    rejected = [r.reason for r in report.rejections if r.section == "target_audience"]
+    return [item.segment for item in report.facts.target_audience], " | ".join(rejected)
+
+
+INDUSTRIES = [
+    "Pharma",
+    "Real estate",
+    "Life sciences",
+    "Public sector",
+    "Logistics",
+    "Professional services",
+    "Oil and gas",
+    "Transportation",
+    # They sound like products.
+    "Payments",
+    "Hardware",
+    "Consumer products",
+    "Enterprise software",
+    "Consumer apps",
+    "Building products",
+]
+
+
+@pytest.mark.parametrize("industry", INDUSTRIES)
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Built for {} and retail",
+        "Solutions for {} teams",
+        "{} solutions that save you time",
+        "Trusted by leaders in {} and retail",
+        "Leading {} companies choose Acme",
+        "We serve industries such as {}, retail and energy",
+        "Our customers in {} save time every day",
+        "Used across {}, retail and energy",
+        "We work with {} and retail",
+        "From {} to retail, Acme fits every industry",
+        "Acme powers {} and retail",
+        "Transforming {} with modern software",
+    ],
+)
+def test_industry_is_accepted_however_the_page_words_it(industry: str, wording: str) -> None:
+    assert audience_of(wording.format(industry), industry) == ([industry], "")
+
+
+@pytest.mark.parametrize(
+    ("name", "quote"),
+    [
+        ("Athletes", "Athletes train better with Acme"),
+        ("Couples", "Couples plan their wedding with Acme"),
+        ("Entrepreneurs", "We help entrepreneurs"),
+        ("Moms", "Moms have loved Acme from day one"),
+        ("Festivals", "Festivals have trusted us since 2010"),
+        ("Festivals", "Festivals are our favourite clients"),
+        ("Pilots", "Pilots get their briefing from Acme"),
+        ("Kids", "Kids learn to code with Acme"),
+        ("Landlords", "Acme supports landlords and tenants"),
+        ("Veterans", "Acme connects veterans with new jobs"),
+        # The language does not matter.
+        ("Kommuner", "Software til kommuner som vil have overblik"),
+        ("Primarii", "O platforma care are solutii pentru primarii"),
+        ("Gemeenten", "Acme is een platform voor gemeenten of scholen"),
+        ("Kommunen", "Acme hilft Kommunen from day one digital zu werden"),
+    ],
+)
+def test_unknown_audience_needs_no_certain_wording(name: str, quote: str) -> None:
+    assert audience_of(quote, name) == ([name], "")
+
+
+@pytest.mark.parametrize(
+    ("name", "quote"),
+    [
+        ("APIs", "Great quality for APIs"),
+        ("rain and wind", "It records rain and wind every hour"),
+        ("customer data", "Built for customer data at scale"),
+    ],
+)
+def test_things_are_not_an_audience(name: str, quote: str) -> None:
+    assert audience_of(quote, name) == ([], "this is a thing, not a group of customers")
+
+
+@pytest.mark.parametrize(
+    ("name", "quote"),
+    [
+        ("Security and compliance", "Built for security and compliance"),  # Or departments?
+        ("Developers and APIs", "Made for developers and APIs"),  # Has a real group.
+        ("Snow and ice", "Built for snow and ice"),
+        ("Growth", "Built for growth and trust"),
+        ("Kubernetes", "Built for Kubernetes from day one"),
+        ("Vector stores", "Connect vector stores to your model"),
+    ],
+)
+def test_known_limit_names_that_leave_doubt_are_accepted(name: str, quote: str) -> None:
+    """Not wanted, but refusing them by general rules would lose real audiences."""
+    assert audience_of(quote, name) == ([name], "")
+
+
+@pytest.mark.parametrize("name", ["Pharma", "Payments", "Athletes"])
+def test_audience_still_needs_evidence(name: str) -> None:
+    accepted, reason = audience_of("Acme is made for everyone", name)
+
+    assert accepted == []
+    assert "does not name this group" in reason
+
+
 def test_name_of_a_segment_is_tidied_but_not_invented() -> None:
     quote = "From a new startup to large companies"
     page = make_page(f"{quote}, everyone can use Acme.")

@@ -269,6 +269,18 @@ def test_empty_answer_about_a_further_group_is_no_failure() -> None:
     assert result.metrics.error is None
 
 
+def test_audience_of_nothing_but_things_is_a_failure() -> None:
+    page = make_page(f"{ABOUT_TEXT}\n\nGreat quality for APIs.")
+    things = [{"source_id": "S1", "quote": "Great quality for APIs", "segment": "APIs"}]
+    server = FakeOllama(answer(target_audience=things))
+
+    [result] = enrich(server, make_company(page))
+
+    assert len(server.requests) == 2
+    assert result.profile.target_audience.status is FAILED
+    assert "not supported" in result.profile.target_audience.error
+
+
 def test_later_good_answer_makes_up_for_a_failed_request() -> None:
     server = FakeOllama(answer(target_audience=[]), "not JSON", answer())
 

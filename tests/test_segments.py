@@ -3,7 +3,7 @@
 import pytest
 
 from app.schemas import SegmentKind
-from app.segments import classify_segment, group_key, only_describes, tidy_name
+from app.segments import classify_segment, group_key, is_thing, only_describes, tidy_name
 
 INDUSTRY, COMPANY_TYPE, ROLE = SegmentKind
 
@@ -192,3 +192,76 @@ def test_description_is_told_from_another_group(
 )
 def test_only_article_and_number_of_a_name_are_changed(segment: str, expected: str) -> None:
     assert tidy_name(segment) == expected
+
+
+# --- Things ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "segment",
+    [
+        "API",
+        "APIs",
+        "public APIs",
+        "SDKs and APIs",
+        "APIs for developers",
+        "Voice agents platform APIs",
+        "Customer data",
+        "Health data",
+        "SQL databases",
+        "Dashboards & reports",
+        "Pricing plans",
+        "Products",
+        "Apps",
+        "Tools",
+        "Speed and reliability",
+        "Rain",
+        "rain and wind",
+    ],
+)
+def test_clear_things_are_recognised(segment: str) -> None:
+    assert is_thing(segment)
+
+
+@pytest.mark.parametrize(
+    "segment",
+    [
+        # Named after things
+        "API teams",
+        "API and platform teams",
+        "App developers",
+        "Data engineers",
+        "Database administrators",
+        "Email marketers",
+        "Subscription businesses",
+        "Payment processors",
+        "Teams that work with customer data",
+        "Teams building and shipping APIs",
+        "Hobbyists building APIs",
+        # Industries that sound like products
+        "Payments",
+        "Hardware",
+        "Software",
+        "Consumer products",
+        "Consumer apps",
+        "Building products",
+        "Enterprise software",
+        "Machine tools",
+        "Industrial automation",
+        "Wind and solar",
+        # Departments
+        "Product",
+        "Data and analytics",
+        # Others
+        "Developers",
+        "Banks",
+        "Enterprises",
+        "Healthcare providers",
+        "Startup founders",
+        "AI agents",
+        "Libraries",
+        "",
+    ],
+)
+def test_possible_customers_are_not_taken_for_things(segment: str) -> None:
+    assert not is_thing(segment)

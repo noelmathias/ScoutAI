@@ -51,7 +51,7 @@ from app.schemas import (
     SentenceClaim,
     TeamMember,
 )
-from app.segments import classify_segment, group_key, only_describes, tidy_name
+from app.segments import classify_segment, group_key, is_thing, only_describes, tidy_name
 from app.urls import brand_pattern, site_domain
 
 MIN_QUOTE_WORDS = 3
@@ -286,6 +286,8 @@ class _Validator:
         stems = _key_stems(segment)
         if not stems:
             raise NotConfirmed("too general to be a segment")
+        if is_thing(segment):
+            raise NotConfirmed("this is a thing, not a group of customers")
         reason = None
         if _support(stems, quote) < MIN_SEGMENT_SUPPORT:
             reason = "the quotation does not name this group"
