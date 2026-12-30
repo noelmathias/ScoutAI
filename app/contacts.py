@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from app.schemas import ContactDomain, EmailMention
-from app.urls import brand_name, is_in_scope
+from app.urls import is_in_scope, registered_domain
 
 MIN_BRAND_LENGTH = 4  # Shorter names are part of many others.
 
@@ -37,14 +37,18 @@ _NOT_OURS = re.compile(
 
 
 def is_own_address(email: str, domain: str) -> bool:
-    """Tell whether an address is at the company's domain or one of its subdomains."""
-    return is_in_scope(f"https://{email.rpartition('@')[2].lower()}/", domain)
+    """Tell whether an address is at the company's domain or one of its subdomains.
+
+    ``domain`` is the website's. It can be a subdomain itself, such as about.acme.com.
+    """
+    host = email.rpartition("@")[2].lower()
+    return is_in_scope(f"https://{host}/", registered_domain(domain))
 
 
 def is_similar_domain(email: str, domain: str) -> bool:
     """Recognise other domains with the company's name, such as acme.io or acme-login.com."""
-    ours, host = _letters(brand_name(domain)), email.rpartition("@")[2].lower()
-    theirs = _letters(brand_name(host))
+    host = email.rpartition("@")[2].lower()
+    ours, theirs = (_letters(registered_domain(name).split(".")[0]) for name in (domain, host))
     return ours == theirs or (len(ours) >= MIN_BRAND_LENGTH and ours in _letters(host))
 
 

@@ -5,6 +5,7 @@ playwright==1.66.1
 beautifulsoup4==4.15.0
 trafilatura==2.4.0
 protego==0.7.0  # robots.txt rules; the standard library's parser is incomplete
+publicsuffixlist==1.1.2.20261224  # Finds the registered part of a domain, offline
 
 # Schemas and configuration
 pydantic==2.14.4

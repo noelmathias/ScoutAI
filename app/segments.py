@@ -95,11 +95,17 @@ def _kind_of(words: list[str]) -> tuple[SegmentKind | None, set[str]]:
 
 
 def _own_name(segment: str) -> str:
-    """Leave out what only describes the group."""
+    """Leave out what only describes the group.
+
+    "Startups building apps" are startups. In "startup engineering teams", the word before
+    "engineering" is singular, so it belongs to the name of the teams.
+    """
     name = _DESCRIPTION.sub("", f"{segment.lower()} ")
     words = name.split()
     for index, word in enumerate(words[1:], start=1):
-        if word.endswith("ing") and _singular(words[index - 1]) in _HEADS:
+        before = words[index - 1]
+        is_plural = _singular(before) != before
+        if word.endswith("ing") and is_plural and _singular(before) in _HEADS:
             return " ".join(words[:index])
     return name
 

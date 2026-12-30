@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+from publicsuffixlist import PublicSuffixList
 from pydantic import HttpUrl
 
 _TRACKING_PARAMETERS = re.compile(
@@ -22,6 +23,7 @@ _LOCALE = re.compile(
     r"^/([a-z]{2}-[a-z]{2}|de|en|es|fr|it|ja|jp|ko|nl|pl|pt|ru|sv|tr|zh)(/|$)"
 )
 
+_PUBLIC_SUFFIXES = PublicSuffixList()  # Comes with the package, so nothing is downloaded.
 _SECOND_LEVEL_SUFFIXES = frozenset("ac co com edu gov net org".split())
 
 # --- Normalisation and scope -------------------------------------------------
@@ -43,6 +45,15 @@ def homepage_url(domain: str) -> str:
 def site_domain(url: str) -> str:
     """Return the host that defines the crawl scope, without ``www.``."""
     return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def registered_domain(host: str) -> str:
+    """Return the part of a host that its owner has registered.
+
+    That is ``acme.co.uk`` for ``shop.acme.co.uk``. On a shared host, it is the customer's own
+    part, such as ``acme.github.io``. Hosts such as ``localhost`` stay as they are.
+    """
+    return _PUBLIC_SUFFIXES.privatesuffix(host) or host
 
 
 def brand_name(domain: str) -> str:

@@ -127,6 +127,7 @@ Without domains, the command only checks the configuration.
 | 0 | Success; some pages may still have failed |
 | 1 | A company could not be processed, or the browser or the LLM is not available |
 | 2 | Invalid domain or configuration |
+| 130 | A run with `--enrich` was interrupted, for example with Ctrl+C. The companies finished by then are in `output/partial.json` |
 
 ## Test
 
@@ -285,7 +286,7 @@ Every page gets an outcome, and a failed page never stops the crawl:
 | `http_error` | Error status, such as 404 | Only 408, 500, 502, 503 and 504 |
 | `timeout` | Did not load in time | Yes |
 | `network_error` | Could not be reached | Unless permanent, such as an unknown domain |
-| `blocked` | The site refuses automated visitors | Only 429 (too many requests), once, after the pause that the site asks for; not if that is longer than 30 seconds |
+| `blocked` | The site refuses automated visitors | Only 429 (too many requests), once, after the pause that the site asks for; not if that is longer than 30 seconds, and with at most two pauses per site |
 | `no_content` | Nearly empty, or a "not found" page | No |
 | `off_site` | Redirected to a different domain | No |
 | `disallowed` | `robots.txt` forbids the homepage, or the page that an address redirects to | No |

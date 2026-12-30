@@ -37,6 +37,57 @@ def test_similar_domains_are_not_the_companys(email: str, own: bool, similar: bo
     assert is_similar_domain(email, "acme.com") is similar
 
 
+@pytest.mark.parametrize(
+    ("website", "email", "expected"),
+    [
+        ("gitlab.com", "info@gitlab.com", True),
+        ("gitlab.com", "info@eu.mail.gitlab.com", True),
+        ("about.gitlab.com", "info@gitlab.com", True),
+        ("about.gitlab.com", "info@about.gitlab.com", True),
+        ("about.gitlab.com", "info@mail.gitlab.com", True),
+        ("about.gitlab.com", "info@evilgitlab.com", False),
+        ("about.gitlab.com", "info@gitlab.com.evil.io", False),
+        ("postman.com", "info@evilpostman.com", False),
+        ("postman.com", "info@fake-postman.com", False),
+        ("shop.acme.co.uk", "info@acme.co.uk", True),
+        ("acme.co.uk", "info@other.co.uk", False),
+        ("acme.ne.jp", "info@other.ne.jp", False),
+        # Anyone can have a website at these domains.
+        ("acme.github.io", "info@acme.github.io", True),
+        ("acme.github.io", "info@other.github.io", False),
+        ("acme.vercel.app", "info@vercel.app", False),
+        ("localhost", "info@localhost.com", False),
+    ],
+)
+def test_company_owns_its_registered_domain(website: str, email: str, expected: bool) -> None:
+    assert is_own_address(email, website) is expected
+
+
+@pytest.mark.parametrize(
+    ("email", "path", "linked", "expected"),
+    [
+        ("info@acme.com", "/", False, ContactDomain.COMPANY),
+        ("info@acme-help.com", "/contact", False, None),
+        ("info@acme-help.com", "/contact", True, ContactDomain.SIMILAR),
+        ("acme@agency.com", "/press", False, ContactDomain.THIRD_PARTY),
+        ("acme@agency.com", "/", False, None),
+        ("jane@umbrella.com", "/press/acme-and-umbrella", False, None),  # A joint release.
+        ("jane@umbrella.com", "/press-releases/umbrella", True, None),
+    ],
+)
+def test_same_rules_hold_for_a_website_on_a_subdomain(
+    email: str, path: str, linked: bool, expected: ContactDomain | None
+) -> None:
+    found = mention(email, "Media contact: {}", f"https://about.acme.com{path}", linked)
+
+    assert judge_address([found], "about.acme.com") is expected
+
+
+def test_name_of_a_company_on_a_shared_host_is_recognised() -> None:
+    assert is_similar_domain("info@acme-login.com", "acme.github.io")
+    assert not is_similar_domain("info@github.com", "acme.github.io")
+
+
 def test_short_names_are_only_similar_if_equal() -> None:
     assert is_similar_domain("info@sap.de", "sap.com")
     assert not is_similar_domain("info@sapphire.com", "sap.com")
