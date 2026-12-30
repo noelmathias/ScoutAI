@@ -1,6 +1,7 @@
 """Tests for robots.txt handling, using a simulated server."""
 
 import asyncio
+import ssl
 from collections.abc import Callable
 
 import httpx
@@ -59,15 +60,34 @@ def test_missing_rules_allow_and_unavailable_rules_refuse(status: int, allowed: 
     assert check("https://acme.com/", lambda _: response)[0] is allowed
 
 
-def test_unreachable_server_is_retried_then_refused() -> None:
+TLS_ERROR = ssl.SSLError(1, "[SSL: SSLV3_ALERT_BAD_RECORD_MAC] ssl/tls alert bad record mac")
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError("connection refused"), TLS_ERROR, ConnectionResetError("reset")]
+)
+def test_unreachable_server_is_retried_then_refused(error: Exception) -> None:
     requests: list[str] = []
 
     def fail(request: httpx.Request) -> httpx.Response:
         requests.append(str(request.url))
-        raise httpx.ConnectError("connection refused")
+        raise error
 
     assert check("https://acme.com/about", fail) == (False, 0.0)
     assert requests == ["https://acme.com/robots.txt"] * 2
+
+
+def test_rules_that_load_after_a_tls_error_are_followed() -> None:
+    answers = [TLS_ERROR, httpx.Response(200, text="User-agent: *\nDisallow: /private")] * 2
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert check("https://acme.com/about", handler)[0] is True
+    assert check("https://acme.com/private", handler)[0] is False
 
 
 def test_rules_are_fetched_once_per_host() -> None:

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import ssl
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
@@ -243,6 +244,41 @@ def test_disallowed_homepage_is_reported_but_not_requested() -> None:
     assert crawl.outcomes == {"/": "disallowed"}
     metadata = crawl.result.metadata()
     assert (metadata.processing_status, metadata.pages_visited) == ("failed", [])
+
+
+@pytest.mark.parametrize(
+    ("unreachable", "visited", "stopped"),
+    [
+        ("eu.acme.com", [HOME, f"{HOME}about", f"{HOME}contact"], StopReason.NOTHING_LEFT),
+        ("acme.com", [], StopReason.HOMEPAGE_UNAVAILABLE),
+    ],
+)
+def test_tls_error_for_robots_txt_only_affects_its_own_host(
+    unreachable: str, visited: list[str], stopped: StopReason
+) -> None:
+    links = home("https://eu.acme.com/team", "/about", "/contact")
+    browser = FakeBrowser({"/": links, **ok("/about", "/contact")})
+    asked = set()
+
+    def robots(request: httpx.Request) -> httpx.Response:
+        asked.add(request.url.host)
+        if request.url.host == unreachable:
+            raise ssl.SSLError(1, "[SSL: SSLV3_ALERT_BAD_RECORD_MAC] bad record mac")
+        return httpx.Response(200, text="")
+
+    async def no_sleep(_: float) -> None:
+        pass
+
+    async def run() -> CrawlResult:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(robots)) as http:
+            settings = Settings(max_concurrent_pages=1, crawl_delay_ms=0)
+            return await DomainCrawler(HOME, browser, http, settings, no_sleep).run()
+
+    result = asyncio.run(run())
+
+    assert unreachable in asked
+    assert sorted(browser.requests) == visited  # Without its rules, a host is not crawled.
+    assert result.navigation is not None and result.navigation.stop_reason is stopped
 
 
 @pytest.mark.parametrize(

@@ -63,7 +63,7 @@ class RobotsPolicy:
     async def _fetch(self, robots_url: str) -> RobotsRules:
         try:
             response = await self._http.get(robots_url)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, OSError) as exc:  # httpx lets some TLS errors through as they are.
             detail = f"{type(exc).__name__}: {exc}".rstrip(": ")
             return RobotsRules(Protego.parse(""), f"robots.txt could not be fetched ({detail})")
         if response.status_code >= 500 or response.status_code == 429:
